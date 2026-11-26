@@ -10,7 +10,7 @@ from sqlalchemy import text
 
 from .config import get_settings
 from .db import get_engine, init_db
-from .routers import agents as agents_router, monitor as monitor_router, analysis, auth as auth_router, data, data_issues as issues_router, memory as memory_router, workspaces
+from .routers import agents as agents_router, monitor as monitor_router, analysis, auth as auth_router, data, data_issues as issues_router, memory as memory_router, reorder as reorder_router, workspaces
 from .services import auth as auth_svc
 
 from .logsafe import install as _install_logging  # noqa: E402
@@ -44,6 +44,7 @@ app.include_router(memory_router.router)
 app.include_router(monitor_router.router)
 app.include_router(issues_router.router)
 app.include_router(agents_router.router)
+app.include_router(reorder_router.router)
 
 SECURITY_HEADERS = {
     "X-Content-Type-Options": "nosniff",
