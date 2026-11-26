@@ -173,6 +173,8 @@ TODAY = date(2026, 10, 17)  # a Saturday
     ("this_year", date(2026, 1, 1), date(2026, 10, 18)),
     ("year_to_date", date(2026, 1, 1), date(2026, 10, 18)),
     ("last_year", date(2025, 1, 1), date(2026, 1, 1)),
+    ("fy_to_date", date(2026, 4, 1), date(2026, 10, 18)),
+    ("last_fy", date(2025, 4, 1), date(2026, 4, 1)),
 ])
 def test_presets(preset, lo, hi):
     assert resolve_date_range(preset, TODAY) == (lo, hi)
@@ -194,6 +196,9 @@ def test_presets_use_pinned_today():
     (date(2024, 3, 15), "last_month", date(2024, 2, 1), date(2024, 3, 1)),
     (date(2024, 2, 29), "this_month", date(2024, 2, 1), date(2024, 3, 1)),
     (date(2026, 10, 12), "this_week", date(2026, 10, 12), date(2026, 10, 13)),  # Monday
+    (date(2026, 3, 31), "fy_to_date", date(2025, 4, 1), date(2026, 4, 1)),      # last day of a financial year
+    (date(2026, 4, 1), "fy_to_date", date(2026, 4, 1), date(2026, 4, 2)),       # first day of the next one
+    (date(2027, 1, 15), "last_fy", date(2025, 4, 1), date(2026, 4, 1)),
 ])
 def test_preset_boundaries(today, preset, lo, hi):
     assert resolve_date_range(preset, today) == (lo, hi)

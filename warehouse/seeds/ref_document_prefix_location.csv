@@ -28,3 +28,4 @@ ERP_STOCK_TRANSFER_OUT,JPR2/DC,STORE_JPR_MEERAKI,false,Derived: 54 linked receip
 ERP_STOCK_TRANSFER_OUT,BAG/DC,POPUP_BAGRU,false,Derived: 12 linked receipts all name this sender (100%),
 ERP_STOCK_TRANSFER_OUT,DEL/DC,DEPL_DELHI,false,Derived: 4 linked receipts all name this sender (100%),
 ERP_STOCK_TRANSFER_OUT,MUM/DC,DEPL_MUMBAI_PPOB,false,Derived: 8 linked receipts all name this sender (100%),
+ERP_STOCK_TRANSFER_OUT,JPR4/DC,STORE_JPR_MANSAROVAR,false,Derived: 5 linked receipts all name this sender (100%),

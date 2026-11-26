@@ -128,13 +128,14 @@ longmap = {
  'Dileep Essentials Pvt Ltd Blinkit Pune':'BLINKIT_PUNE_P2','Dileep Essentials Pvt Ltd C-Scheme':'STORE_JPR_CSCHEME','Dileep Essentials Pvt Ltd Delhi FBA DEX3':'FBA_DEX3',
  'Dileep Essentials Pvt Ltd Delhi FBA DEX8':'FBA_DEX8','Dileep Essentials Pvt Ltd Delhi FBA PNQ2':'FBA_PNQ2','Dileep Essentials Pvt Ltd FBA':'FBA_JAIPUR',
  'Dileep Essentials Pvt Ltd FBA CCX2':'FBA_CCX2','Dileep Essentials Pvt Ltd FBA DED4':'FBA_DED4','Dileep Essentials Pvt Ltd HYD Store':'STORE_HYD_BANJARA',
- 'Dileep Essentials Pvt Ltd Hyderabad FBA':'FBA_HYD','Dileep Essentials Pvt Ltd Lucknow FBA LKO1':'FBA_LKO1','Dileep Essentials Pvt Ltd Thane FBA':'FBA_THANE'}
+ 'Dileep Essentials Pvt Ltd Hyderabad FBA':'FBA_HYD','Dileep Essentials Pvt Ltd Lucknow FBA LKO1':'FBA_LKO1','Dileep Essentials Pvt Ltd Thane FBA':'FBA_THANE',
+ 'Dileep Essentials Pvt Ltd Mansarovar':'STORE_JPR_MANSAROVAR'}  # 26 Nov 2026: in Issue / Receipt from Channel from Oct 2026
 long_ev = "Retail Sales bills this contact at that ERP location, and/or its transfer document prefix points to it"
 st_out = ['Dileep Essentials Private Limited CCX1 FBA','Dileep Essentials Private Limited CJB1 FBA','Dileep Essentials Private Limited MAA4 FBA','Dileep Essentials Pvt Ltd',
  'Dileep Essentials Pvt Ltd - DFAL','Dileep Essentials Pvt Ltd Ahmedabad FBA AMD2','Dileep Essentials Pvt Ltd BOM5 FBA','Dileep Essentials Pvt Ltd Bagru',
  'Dileep Essentials Pvt Ltd Bengaluru 7 FBA','Dileep Essentials Pvt Ltd C-Scheme','Dileep Essentials Pvt Ltd Delhi FBA DEX3','Dileep Essentials Pvt Ltd FBA CCX2',
  'Dileep Essentials Pvt Ltd FBA DED4','Dileep Essentials Pvt Ltd HYD Store','Dileep Essentials Pvt Ltd Hyderabad FBA','Dileep Essentials Pvt Ltd Lucknow FBA LKO1',
- 'Dileep Essentials Pvt Ltd Thane FBA']
+ 'Dileep Essentials Pvt Ltd Thane FBA', 'Dileep Essentials Pvt Ltd Mansarovar']
 st_in = st_out + ['Dileep Essentials Pvt Ltd Blinkit Mumbai','Dileep Essentials Pvt Ltd Blinkit Pune','Dileep Essentials Pvt Ltd Delhi FBA DEX8',
  'Dileep Essentials Pvt Ltd Delhi FBA PNQ2','Dileep Essentials Pvt Ltd FBA']
 UNRESOLVED = []  # (source, field, value, where seen, question)
@@ -179,6 +180,7 @@ PFX = [("AMD/DC","FBA_AMD2",24),("BOM/STK","FBA_BOM5",19),("FBA/STK","FBA_JAIPUR
        ("ISU/DED5","FBA_DED5",129),("ISS/D3","FBA_DED3",19)  # FY25-26 exports, Oct 2026
        ,("AHM4/DC","STORE_AMD_CGROAD",41),("LUC9/DC","DEPL_LUCKNOW",47),("JPR2/DC","STORE_JPR_MEERAKI",54),("BAG/DC","POPUP_BAGRU",12),
        ("DEL/DC","DEPL_DELHI",4),("MUM/DC","DEPL_MUMBAI_PPOB",8)
+       ,("JPR4/DC","STORE_JPR_MANSAROVAR",5)   # 26 Nov 2026: Issue to Channel Oct-Nov 2026, sender 'Dileep Essentials Pvt Ltd Mansarovar'
 ]
 UNRESOLVED.append(("ERP_STOCK_TRANSFER_OUT","DOCNUM prefix","BAG/DC","2 documents, sender = 'Dileep Essentials Pvt Ltd Bagru'","Resolved together with the 'Dileep Essentials Pvt Ltd Bagru' question above"))
 

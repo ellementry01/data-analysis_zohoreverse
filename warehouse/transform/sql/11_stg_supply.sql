@@ -2,26 +2,58 @@
 -- 11  Staging: stock transfers, purchase orders, platform sell-out, stock snapshots.
 -- =============================================================================
 
+-- 26 Nov 2026: documents missing from the stock-transfer files (they end 15 Sep 2026) come from Expand's Issue to Channel /
+-- Receipt from Channel reports (daily export). Issue to Channel = the transfer OUT file exactly on the documents both have
+-- (622 of 622 documents, 3,706 of 3,706 lines); its ISSUETOCHANNEL is the old CONTACTNAME plus ' (code)'. Receipt from
+-- Channel repeats a line once per scan: the largest NETQTY per document x SKU is the received quantity (3,032 of 3,034 lines
+-- of the transfer IN file). A document in a transfer file is always taken from that file.
 DROP TABLE IF EXISTS stg.transfer_out;
 CREATE TABLE stg.transfer_out AS
 WITH src AS (
     SELECT r.*, max(r.batch_id) OVER (PARTITION BY btrim(r.docnum)) AS latest_batch
-    FROM raw.erp_stock_transfer_out r JOIN meta.load_batch b ON b.batch_id = r.batch_id AND b.status = 'LOADED')
-SELECT s.batch_id, s.source_row_number, btrim(s.docnum) AS document_number, stg.doc_prefix(s.docnum) AS doc_prefix,
+    FROM raw.erp_stock_transfer_out r JOIN meta.load_batch b ON b.batch_id = r.batch_id AND b.status = 'LOADED'),
+iss AS (
+    SELECT r.*, max(r.batch_id) OVER (PARTITION BY btrim(r.docnum)) AS latest_batch
+    FROM raw.erp_issue_to_channel r JOIN meta.load_batch b ON b.batch_id = r.batch_id AND b.status = 'LOADED'),
+iss_line AS (   -- one line per document x SKU (the report has a row per bin)
+    SELECT min(i.batch_id) AS batch_id, min(i.source_row_number) AS source_row_number, btrim(i.docnum) AS docnum, i.prodnum,
+           min(i.docopendate) AS docopendate, btrim(regexp_replace(min(i.issuetochannel), '\([^()]*\)\s*$', '')) AS contact_name,
+           sum(stg.num(i.storeqty)) AS qty, max(stg.num(i.rate)) AS rate, sum(stg.num(i.amount)) AS amount, min(i.prodname) AS prodname
+    FROM iss i
+    WHERE i.batch_id = i.latest_batch
+      AND NOT EXISTS (SELECT 1 FROM src o WHERE btrim(o.docnum) = btrim(i.docnum))
+    GROUP BY btrim(i.docnum), i.prodnum)
+SELECT 'ERP_STOCK_TRANSFER_OUT'::text AS source_name, s.batch_id, s.source_row_number, btrim(s.docnum) AS document_number, stg.doc_prefix(s.docnum) AS doc_prefix,
        s.prodnum AS source_sku_code, stg.sku(s.prodnum) AS sku_code,
        row_number() OVER (PARTITION BY s.batch_id, btrim(s.docnum), stg.sku(s.prodnum) ORDER BY s.source_row_number) AS line_occurrence,
        stg.ts(s.docopendate)::DATE AS document_date, btrim(s.contactname) AS contact_name,
        abs(stg.num(s.prodtransqty)) AS quantity, stg.num(s.rate) AS unit_rate, abs(stg.num(s.prodtransvalue)) AS transfer_value,
        nullif(btrim(s.docstatusname), '') AS document_status, s.prodname AS product_name, nullif(btrim(s.prodtypename), '') AS product_type,
        s.docopendate AS document_date_raw
-FROM src s WHERE s.batch_id = s.latest_batch;
+FROM src s WHERE s.batch_id = s.latest_batch
+UNION ALL
+SELECT 'ERP_ISSUE_TO_CHANNEL', i.batch_id, i.source_row_number, i.docnum, stg.doc_prefix(i.docnum), i.prodnum, stg.sku(i.prodnum),
+       1, stg.ts(i.docopendate)::DATE, i.contact_name, abs(i.qty), i.rate, abs(i.amount), NULL, i.prodname, NULL, i.docopendate
+FROM iss_line i;
 
 DROP TABLE IF EXISTS stg.transfer_in;
 CREATE TABLE stg.transfer_in AS
 WITH src AS (
     SELECT r.*, max(r.batch_id) OVER (PARTITION BY btrim(r.docnum)) AS latest_batch
-    FROM raw.erp_stock_transfer_in r JOIN meta.load_batch b ON b.batch_id = r.batch_id AND b.status = 'LOADED')
-SELECT s.batch_id, s.source_row_number, btrim(s.docnum) AS document_number,
+    FROM raw.erp_stock_transfer_in r JOIN meta.load_batch b ON b.batch_id = r.batch_id AND b.status = 'LOADED'),
+rec AS (
+    SELECT r.*, max(r.batch_id) OVER (PARTITION BY btrim(r.docnum)) AS latest_batch
+    FROM raw.erp_receipt_from_channel r JOIN meta.load_batch b ON b.batch_id = r.batch_id AND b.status = 'LOADED'),
+rec_line AS (   -- one line per document x SKU: the largest NETQTY over the scan rows
+    SELECT min(r.batch_id) AS batch_id, min(r.source_row_number) AS source_row_number, btrim(r.docnum) AS docnum, r.prodnum,
+           min(r.docopendate) AS docopendate, nullif(btrim(min(r.refno)), '') AS refno,
+           btrim(regexp_replace(min(r.receiptfromchannel), '\([^()]*\)\s*$', '')) AS contact_name,
+           max(stg.num(r.netqty)) AS qty, max(stg.num(r.rate)) AS rate, min(r.prodname) AS prodname
+    FROM rec r
+    WHERE r.batch_id = r.latest_batch
+      AND NOT EXISTS (SELECT 1 FROM src o WHERE btrim(o.docnum) = btrim(r.docnum))
+    GROUP BY btrim(r.docnum), r.prodnum)
+SELECT 'ERP_STOCK_TRANSFER_IN'::text AS source_name, s.batch_id, s.source_row_number, btrim(s.docnum) AS document_number,
        s.prodnum AS source_sku_code, stg.sku(s.prodnum) AS sku_code,
        row_number() OVER (PARTITION BY s.batch_id, btrim(s.docnum), stg.sku(s.prodnum) ORDER BY s.source_row_number) AS line_occurrence,
        stg.ts(s.docopendate)::DATE AS document_date, nullif(btrim(s.refdocnum1), '') AS linked_outward_document,
@@ -29,7 +61,12 @@ SELECT s.batch_id, s.source_row_number, btrim(s.docnum) AS document_number,
        abs(stg.num(s.prodtransqty)) AS quantity, stg.num(s.rate) AS unit_rate, abs(stg.num(s.prodtransvalue)) AS transfer_value,
        nullif(btrim(s.docstatusname), '') AS document_status, s.prodname AS product_name, nullif(btrim(s.prodtypename), '') AS product_type,
        s.docopendate AS document_date_raw
-FROM src s WHERE s.batch_id = s.latest_batch;
+FROM src s WHERE s.batch_id = s.latest_batch
+UNION ALL
+SELECT 'ERP_RECEIPT_FROM_CHANNEL', r.batch_id, r.source_row_number, r.docnum, r.prodnum, stg.sku(r.prodnum), 1,
+       stg.ts(r.docopendate)::DATE, r.refno, r.contact_name, abs(r.qty), r.rate, abs(r.qty) * r.rate, NULL, r.prodname, NULL,
+       r.docopendate
+FROM rec_line r;
 
 -- PO report is a state snapshot, exported once per financial year. Per PO number, the latest export
 -- holding it (by as-of date, then batch) is current: exports of different years coexist and a re-export

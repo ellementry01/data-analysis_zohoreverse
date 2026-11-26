@@ -86,8 +86,13 @@ to the day before the build; stock snapshots dated the morning after are kept (t
 - Loaded raw, not used yet: Purchase GRN (278), Issue to Channel (220), Receipt from Channel (402), Product Master List (18).
   Issue to Channel equals the old stock-transfer OUT file exactly (622 of 622 documents, 3,706 of 3,706 lines, 1 Apr - 15 Sep 2026).
   Receipt from Channel repeats each line once per scan; the largest NETQTY per document x SKU matches the old transfer IN file on
-  3,032 of 3,034 lines. Switching the stock ledger to them is the next round; until then transfers stop at 15 Sep 2026 and the stock
-  check (`stock_movement_unexplained`) grows.
+  3,032 of 3,034 lines. **Since 26 Nov 2026 they feed the stock ledger** (`stg.transfer_out` / `stg.transfer_in`, no schema
+  change): a document in an old transfer file is taken from that file, any other comes from Issue (per document x SKU, the
+  receiving name is ISSUETOCHANNEL without its ' (code)') or Receipt (largest NETQTY per document x SKU, sender
+  RECEIPTFROMCHANNEL without its code). The fact keeps the transfer source names (check constraint); `batch_id` shows the report.
+  New mapping: 'Dileep Essentials Pvt Ltd Mansarovar' and prefix JPR4/DC = STORE_JPR_MANSAROVAR. Effect: +3,168 transfer lines;
+  stores after 15 Sep almost balance. Bagru's remaining gap is documents no export carries (inventory transfer, scrap,
+  subcontractor, stock adjustments: D-124), not missing transfers.
 - Product Master List has one row per SKU and price version (152,515 rows, 5,925 SKUs); which row is current is not known (the
   hand-made 13 Oct file matches no simple rule), so product attributes still come from the 13 Oct `ERP_ITEM_MASTER` file.
 
@@ -189,7 +194,7 @@ The user chose **not to fix yet** ("Not now"); the fixes below are the next job 
 - **Compare:** use "Last year" on ranges from 1 Apr 2026, or "Previous period" on ranges whose previous period is after 1 Apr 2025 (e.g. Aug vs Jul 2026). Earlier ones show "Not compared: data starts 1 Apr 2025". Red "!" pins on line charts are unusual-value markers (rolling-median z-score in `analytics.detect_anomalies`): Fulfilment flags late shipments in Apr 2025 (22.3%) and Oct 2025 (28.5%, the Diwali peak); Stock flags Apr 2025 and Mar 2026.
 - Known data quirks the COO may see: category names from the ERP item master include "Gift Componenets" (typo) and both "Furniture" and "Furniture & Lighting"; "Shipped, no delivery update" (4,778) is mostly channels that send no delivery dates.
 
-**Fixes waiting (all in the app layer, no warehouse change needed):**
+**Fixes (all in the app layer) - DONE 26 Nov 2026** (`configure_warehouse_workspace.py` SALES_SEGMENT and the 'Returned by' column; `build_executive_dashboards.py` NOT_PARTNER_COVER, RETAIL_RET / PARTNER_RET, the 8 biggest retail channels by units; every widget returns data):
 1. **`sales_segment` calculated column** on `net_sales_daily` and `sales_orders_daily` (set in `scripts/configure_warehouse_workspace.py`, which patches it in place): `QUICK_COMMERCE_PARTNER` is labelled "Quick-commerce partner returns" but it is Instamart / Blinkit *net sales* (₹35.6 L in FY 26-27 to date); `FRANCHISE_PARTNER` and `SIS_PARTNER` (new in 2.15) fall into "B2B - other". Add "Quick commerce (sale-or-return)", "Franchise stores" and "Shoppers Stop (SIS)". The configure script only adds the B2C-export branch when missing, so the patch logic must also replace the old labels. Then rerun `build_executive_dashboards.py`.
 2. **Days of cover:** `mart.v_days_of_cover` now has `PARTNER_CONSIGNMENT` rows (₹1.60 Cr: Shoppers Stop ₹38 L, RLS Gurugram ₹32 L, …), which are sent-minus-credit-notes balances, not stock (D-089, G-028). Add a `location_type neq PARTNER_CONSIGNMENT` filter to every Days of cover widget in `build_executive_dashboards.py` (like `OWN_STOCK` on Stock), or a calculated location group.
 3. **Returns:** `returns_value` and `sales_return_rate` mix partner credit notes (franchise ₹74 L, Blinkit ₹53 L, unclassified ₹81 L) with customer returns, so the 11% headline is not a customer return rate; "Return rate by retail channel" shows Exports 98% and Flipkart 57% on tiny volumes (returns of sales before the period). Use a retail-only (`D2C_CHANNEL_ACCOUNT`) return rate for the headline, show partner returns separately, and drop or minimum-volume-filter the tiny channels.

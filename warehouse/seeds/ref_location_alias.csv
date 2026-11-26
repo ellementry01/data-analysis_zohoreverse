@@ -83,6 +83,7 @@ ERP_STOCK_TRANSFER_OUT,CONTACTNAME,Dileep Essentials Pvt Ltd HYD Store,STORE_HYD
 ERP_STOCK_TRANSFER_OUT,CONTACTNAME,Dileep Essentials Pvt Ltd Hyderabad FBA,FBA_HYD,false,"Retail Sales bills this contact at that ERP location, and/or its transfer document prefix points to it",BR-019
 ERP_STOCK_TRANSFER_OUT,CONTACTNAME,Dileep Essentials Pvt Ltd Lucknow FBA LKO1,FBA_LKO1,false,"Retail Sales bills this contact at that ERP location, and/or its transfer document prefix points to it",BR-019
 ERP_STOCK_TRANSFER_OUT,CONTACTNAME,Dileep Essentials Pvt Ltd Thane FBA,FBA_THANE,false,"Retail Sales bills this contact at that ERP location, and/or its transfer document prefix points to it",BR-019
+ERP_STOCK_TRANSFER_OUT,CONTACTNAME,Dileep Essentials Pvt Ltd Mansarovar,STORE_JPR_MANSAROVAR,false,"Retail Sales bills this contact at that ERP location, and/or its transfer document prefix points to it",
 ERP_STOCK_TRANSFER_IN,CONTACTNAME,Dileep Essentials Private Limited CCX1 FBA,FBA_CCX1,false,"Retail Sales bills this contact at that ERP location, and/or its transfer document prefix points to it",BR-019
 ERP_STOCK_TRANSFER_IN,CONTACTNAME,Dileep Essentials Private Limited CJB1 FBA,FBA_CJB1,false,"Retail Sales bills this contact at that ERP location, and/or its transfer document prefix points to it",BR-019
 ERP_STOCK_TRANSFER_IN,CONTACTNAME,Dileep Essentials Private Limited MAA4 FBA,FBA_MAA4,false,"Retail Sales bills this contact at that ERP location, and/or its transfer document prefix points to it",BR-019
@@ -99,6 +100,7 @@ ERP_STOCK_TRANSFER_IN,CONTACTNAME,Dileep Essentials Pvt Ltd HYD Store,STORE_HYD_
 ERP_STOCK_TRANSFER_IN,CONTACTNAME,Dileep Essentials Pvt Ltd Hyderabad FBA,FBA_HYD,false,"Retail Sales bills this contact at that ERP location, and/or its transfer document prefix points to it",BR-019
 ERP_STOCK_TRANSFER_IN,CONTACTNAME,Dileep Essentials Pvt Ltd Lucknow FBA LKO1,FBA_LKO1,false,"Retail Sales bills this contact at that ERP location, and/or its transfer document prefix points to it",BR-019
 ERP_STOCK_TRANSFER_IN,CONTACTNAME,Dileep Essentials Pvt Ltd Thane FBA,FBA_THANE,false,"Retail Sales bills this contact at that ERP location, and/or its transfer document prefix points to it",BR-019
+ERP_STOCK_TRANSFER_IN,CONTACTNAME,Dileep Essentials Pvt Ltd Mansarovar,STORE_JPR_MANSAROVAR,false,"Retail Sales bills this contact at that ERP location, and/or its transfer document prefix points to it",
 ERP_STOCK_TRANSFER_IN,CONTACTNAME,Dileep Essentials Pvt Ltd Blinkit Mumbai,BLINKIT_MUM_M10,false,"Retail Sales bills this contact at that ERP location, and/or its transfer document prefix points to it",
 ERP_STOCK_TRANSFER_IN,CONTACTNAME,Dileep Essentials Pvt Ltd Blinkit Pune,BLINKIT_PUNE_P2,false,"Retail Sales bills this contact at that ERP location, and/or its transfer document prefix points to it",
 ERP_STOCK_TRANSFER_IN,CONTACTNAME,Dileep Essentials Pvt Ltd Delhi FBA DEX8,FBA_DEX8,false,"Retail Sales bills this contact at that ERP location, and/or its transfer document prefix points to it",BR-019
@@ -148,6 +150,7 @@ ERP_RETAIL_RETURN,CONTACTNAME,Dileep Essentials Pvt Ltd HYD Store,STORE_HYD_BANJ
 ERP_RETAIL_RETURN,CONTACTNAME,Dileep Essentials Pvt Ltd Hyderabad FBA,FBA_HYD,false,Return received back at this location (business confirmed for FBA),BR-009
 ERP_RETAIL_RETURN,CONTACTNAME,Dileep Essentials Pvt Ltd Lucknow FBA LKO1,FBA_LKO1,false,Return received back at this location (business confirmed for FBA),BR-009
 ERP_RETAIL_RETURN,CONTACTNAME,Dileep Essentials Pvt Ltd Thane FBA,FBA_THANE,false,Return received back at this location (business confirmed for FBA),BR-009
+ERP_RETAIL_RETURN,CONTACTNAME,Dileep Essentials Pvt Ltd Mansarovar,STORE_JPR_MANSAROVAR,false,Return received back at this location (business confirmed for FBA),
 BLINKIT_INVENTORY,Warehouse Facility Name,Pune P2 - Feeder,BLINKIT_PUNE_P2,false,Blinkit facility name; matches ERP Blinkit location code where one exists,
 BLINKIT_INVENTORY,Warehouse Facility Name,Mumbai M10 - Feeder,BLINKIT_MUM_M10,false,Blinkit facility name; matches ERP Blinkit location code where one exists,
 BLINKIT_INVENTORY,Warehouse Facility Name,Farukhnagar - SR,BLINKIT_FARUKHNAGAR_SR,false,Blinkit facility name; matches ERP Blinkit location code where one exists,

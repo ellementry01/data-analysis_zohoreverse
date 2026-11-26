@@ -134,7 +134,9 @@ FROM (SELECT DISTINCT ON (x.return_line_id) x.return_line_id, s.sales_line_id
 WHERE m.return_line_id = r.return_line_id;
 
 -- --------------------------------------------------------------------- stock transfers
--- OUT: sender from the document prefix (until the ERP export carries a location), receiver from CONTACTNAME
+-- OUT: sender from the document prefix (until the ERP export carries a location), receiver from CONTACTNAME.
+-- Lines staged from Issue / Receipt from Channel (26 Nov 2026) keep the transfer source names here (check constraint
+-- ck_transfer_direction_source); their batch_id shows the report they came from.
 INSERT INTO core.fact_stock_transfer_line (source_name, document_number, source_sku_code, line_occurrence, movement_direction,
     document_date_key, from_location_key, to_location_key, product_key, quantity, unit_rate, transfer_value, document_status,
     batch_id, source_row_number)

@@ -12,8 +12,8 @@ stock_position_latest, fulfilment, open_purchase_orders, purchase_order_lines, t
 columns (sales_segment, channel, location_group, return_window, route) and the metrics named below. For warehouse schema
 2.4 run configure_warehouse_workspace.py first (new columns, purchase_order_lines, tracked-channel metrics).
 
-Periods are explicit dates, because the data ends on 15 Sep 2026 (warehouse period end): relative presets such as
-"last month" are measured from today and would be empty until the app gets an "as of" date.
+Periods follow the data: since warehouse 2.20 (26 Nov 2026) the ERP data is loaded every morning up to yesterday, so the
+dashboards open on "financial year to date" (fy_to_date, April-March) or "from 1 Apr 2025" with no end date.
 """
 from __future__ import annotations
 
@@ -23,9 +23,12 @@ import sys
 import urllib.error
 import urllib.request
 
-FY27_YTD = {"from": "2026-04-01", "to": "2026-09-15"}         # FY 2026-27 to the latest data
-ALL_DATA = {"from": "2025-04-01", "to": "2026-09-15"}         # everything loaded
+FY27_YTD = "fy_to_date"                                       # this financial year (April-March) to date
+ALL_DATA = {"from": "2025-04-01"}                             # everything loaded, open-ended (data runs to yesterday)
 RETAIL = {"field": "net_sales_daily.partner_type", "op": "eq", "value": "D2C_CHANNEL_ACCOUNT"}
+# COO review fix 3 (26 Nov 2026): customer returns (retail) apart from partner credit notes (franchise, quick commerce, ...)
+RETAIL_RET = {"field": "returns_daily.partner_type", "op": "eq", "value": "D2C_CHANNEL_ACCOUNT"}
+PARTNER_RET = {"field": "returns_daily.partner_type", "op": "neq", "value": "D2C_CHANNEL_ACCOUNT"}
 TRADING = {"field": "stock_position_latest.item_type", "op": "eq", "value": "TRADING"}
 OWN_STOCK = {"field": "stock_position_latest.location_group", "op": "neq", "value": "At partners (no opening balance)"}
 MONTH = {"field": "@time", "grain": "month"}
@@ -37,6 +40,8 @@ TO_FBA = {"field": "transfer_in_transit.destination_group", "op": "eq", "value":
 # slow stock: not sold anywhere for over 180 days (bands 4-6 of mart.v_slow_stock.sales_age_band)
 SLOW = {"field": "slow_stock.sales_age_band", "op": "in",
         "value": ["4. Last sale 181-365 days ago", "5. Last sale over a year ago", "6. No sale since Apr 2025"]}
+# COO review fix 2 (26 Nov 2026): partner consignment rows are sent-minus-credit-notes balances, not stock (D-089, G-028)
+NOT_PARTNER_COVER = {"field": "days_of_cover.location_type", "op": "neq", "value": "PARTNER_CONSIGNMENT"}
 SLOW_COVER = {"field": "days_of_cover.cover_band", "op": "in", "value": ["5. Over a year", "6. Nothing sold or sent in 30 days"]}
 # Fulfilment table columns: "deliveries" counts every WMS order (cancelled and in transit too), so it is shown as Orders
 ORDERS = {"metric": "deliveries", "alias": "orders", "label": "Orders"}
@@ -92,14 +97,14 @@ DASHBOARD_META = {
 DASHBOARDS = [
     ("Executive overview",
      "Company performance at a glance. Retail = website, marketplaces, own stores and quick commerce. "
-     "Money excludes GST. Data 1 Apr 2025 - 15 Sep 2026; stock as of 15 Sep 2026.",
+     "Money excludes GST. ERP data from 1 Apr 2025 to yesterday, refreshed every morning; stock from the latest daily stock report.",
      [{"id": "period", "type": "date_range", "label": "Period", "field": "@time", "value": FY27_YTD}],
      [kpi("Net sales (all channels)", "net_sales", 0, 0),
       kpi("Retail net sales", "retail_net_sales", 2, 0),
       kpi("Retail bills", "retail_bills", 4, 0),
       kpi("Retail average bill", "retail_average_bill", 6, 0),
       kpi("Return rate (units)", "sales_return_rate", 8, 0),
-      kpi("Stock value at cost (15 Sep 2026)", "stock_value_cost", 10, 0, compare=None, filters=[TRADING, OWN_STOCK]),
+      kpi("Stock value at cost (latest)", "stock_value_cost", 10, 0, compare=None, filters=[TRADING, OWN_STOCK]),
       chart("Net sales by month and segment", "stacked_bar",
             {"dimensions": [MONTH, {"field": "net_sales_daily.sales_segment"}], "measures": [{"metric": "net_sales"}]}, 0, 2, 8, 5),
       chart("Net sales by segment", "hbar", top("net_sales_daily.sales_segment", "net_sales", 10), 8, 2, 4, 5,
@@ -138,19 +143,23 @@ DASHBOARDS = [
             [{"field": "net_sales_daily.sales_segment", "op": "eq", "value": "Own stores"}]), 6, 13, 6, 6)]),
 
     ("Returns",
-     "Customer and partner returns, excluding GST. The ERP records no return reasons (gap G-009); the reasons below come from "
+     "Customer returns (retail: website, marketplaces, own stores) and partner returns (credit notes to franchise, "
+     "shop-in-shop and quick-commerce partners, which are unsold stock coming back, not customer returns), excluding GST. "
+     "The return rate is retail only. The ERP records no return reasons (gap G-009); the reasons below come from "
      "Amazon's own reports, in units: FBA orders and Amazon orders we ship ourselves. 'Not delivered' is parcels refused or "
      "undelivered. The condition on return is known for FBA only.",
      [{"id": "period", "type": "date_range", "label": "Period", "field": "@time", "value": ALL_DATA}],
-     [kpi("Returns value", "returns_value", 0, 0, w=3, compare=None),
-      kpi("Units returned", "units_returned", 3, 0, w=3, compare=None),
-      kpi("Return rate (units)", "sales_return_rate", 6, 0, w=3, compare=None),
+     [kpi("Customer returns value (retail)", "returns_value", 0, 0, w=3, compare=None, filters=[RETAIL_RET]),
+      kpi("Partner returns value (credit notes)", "returns_value", 3, 0, w=3, compare=None, filters=[PARTNER_RET]),
+      kpi("Retail return rate (units)", "sales_return_rate", 6, 0, w=3, compare=None, filters=[RETAIL]),
       kpi("Avg days from sale to return", "avg_days_to_return", 9, 0, w=3, compare=None),
-      chart("Returns value by month", "bar", {"dimensions": [MONTH], "measures": [{"metric": "returns_value"}]}, 0, 2, 7, 5),
+      chart("Returns value by month: customers vs partners", "stacked_bar",
+            {"dimensions": [MONTH, {"field": "returns_daily.returned_by", "alias": "who"}], "measures": [{"metric": "returns_value"}]}, 0, 2, 7, 5),
       chart("Returns value by channel", "hbar", top("returns_daily.channel", "returns_value", 12), 7, 2, 5, 5),
-      chart("Return rate by retail channel", "hbar",
-            {"dimensions": [{"field": "net_sales_daily.channel"}], "measures": [{"metric": "sales_return_rate", "alias": "rr"}],
-             "filters": [RETAIL], "sort": [{"field": "rr", "dir": "desc"}], "limit": 12}, 0, 7, 6, 5),
+      chart("Return rate, 8 biggest retail channels", "table",
+            {"dimensions": [{"field": "net_sales_daily.channel"}],
+             "measures": [{"metric": "units_sold", "alias": "sold"}, {"metric": "sales_return_rate", "alias": "rr"}],
+             "filters": [RETAIL], "sort": [{"field": "sold", "dir": "desc"}], "limit": 8}, 0, 7, 6, 5),
       chart("How soon goods come back", "bar",
             {"dimensions": [{"field": "returns_to_sale.return_window", "alias": "return_window"}], "measures": [{"field": "returns_to_sale.returns_value", "agg": "sum", "alias": "rv", "label": "Returns value"}],
              "sort": [{"field": "return_window", "dir": "asc"}]}, 6, 7, 6, 5),
@@ -167,7 +176,7 @@ DASHBOARDS = [
             top("return_reasons.product_name", "amazon_units_returned", 15), 6, 23, 6, 6)]),
 
     ("Stock",
-     "Stock on 15 Sep 2026, the latest stock report, at every company location: Bagru warehouse, own stores, Amazon FBA and "
+     "Stock in the latest stock report (Expand, every morning) at every company location: Bagru warehouse, own stores, Amazon FBA and "
      "other company locations. Trading items only, valued at cost (unit cost from the ERP item master, excluding GST); "
      "every unit in stock has a cost. Stock held by franchise, Shoppers Stop and quick-commerce partners is not included: "
      "we only know what was sent and returned, not what they sold, so it is not a stock count. Closed stores are marked "
@@ -214,7 +223,7 @@ DASHBOARDS = [
              "filters": [{"field": "stock_position_daily.item_type", "op": "eq", "value": "TRADING"}]}, 0, 20, 12, 5)]),
 
     ("Fulfilment",
-     "Website and marketplace orders handled by the Bagru warehouse (WMS order report), by order date, 1 Apr 2025 - 15 Sep 2026. "
+     "Website and marketplace orders handled by the Bagru warehouse (WMS order report), by order date, from 1 Apr 2025. The WMS report is loaded to 15 Sep 2026 only (it is not in the daily export yet). "
      "Orders = every order in the WMS, including cancelled ones and ones still on the way. RTO (returned to origin) is "
      "recorded for the website only: marketplaces handle their own RTO and never report it back. Late = shipped after the "
      "ship-by time. Delivery time is measured where couriers report delivery dates (Nykaa, FNP and Flipkart don't). "
@@ -278,7 +287,7 @@ DASHBOARDS = [
              "sort": [{"field": "over", "dir": "desc"}], "limit": 25}, 6, 17, 6, 5)]),
 
     ("Discontinued & slow stock",
-     "Trading stock on 15 Sep 2026 at cost, by how long since the product last sold anywhere (all channels, invoices). "
+     "Trading stock in the latest stock report at cost, by how long since the product last sold anywhere (all channels, invoices). "
      "'No sale since Apr 2025' = no invoice in the loaded period. Stock at partners is not included.",
      [],
      [kpi("Trading stock at cost", "slow_stock_value_cost", 0, 0, w=3, compare=None),
@@ -305,30 +314,31 @@ DASHBOARDS = [
 
     ("Days of cover",
      "How long sellable stock lasts at each location at the last 30 days' pace (units sold plus units sent out by transfer), "
-     "on 15 Sep 2026, valued at cost. Under 30 days = may run out; over a year = overstock.",
+     "in the latest stock report, valued at cost. Under 30 days = may run out; over a year = overstock. Company locations "
+     "only: stock at franchise, shop-in-shop and quick-commerce partners is not a stock count and is left out.",
      [],
-     [kpi("Sellable stock at cost", "cover_stock_value_cost", 0, 0, w=4, compare=None),
+     [kpi("Sellable stock at cost", "cover_stock_value_cost", 0, 0, w=4, compare=None, filters=[NOT_PARTNER_COVER]),
       kpi("Under 30 days of cover", "cover_stock_value_cost", 4, 0, w=4, compare=None,
-          filters=[{"field": "days_of_cover.cover_band", "op": "eq", "value": "1. Under 30 days"}]),
-      kpi("Over a year, or nothing sold in 30 days", "cover_stock_value_cost", 8, 0, w=4, compare=None, filters=[SLOW_COVER]),
+          filters=[NOT_PARTNER_COVER, {"field": "days_of_cover.cover_band", "op": "eq", "value": "1. Under 30 days"}]),
+      kpi("Over a year, or nothing sold in 30 days", "cover_stock_value_cost", 8, 0, w=4, compare=None, filters=[NOT_PARTNER_COVER, SLOW_COVER]),
       chart("Stock by days of cover (at cost)", "bar",
-            {"dimensions": [{"field": "days_of_cover.cover_band", "alias": "band"}], "measures": [{"metric": "cover_stock_value_cost"}],
+            {"dimensions": [{"field": "days_of_cover.cover_band", "alias": "band"}], "measures": [{"metric": "cover_stock_value_cost"}], "filters": [NOT_PARTNER_COVER],
              "sort": [{"field": "band", "dir": "asc"}]}, 0, 2, 6, 5),
       chart("Cover by location (at cost)", "stacked_bar",
             {"dimensions": [{"field": "days_of_cover.location_name"}, {"field": "days_of_cover.cover_band"}],
-             "measures": [{"metric": "cover_stock_value_cost"}]}, 6, 2, 6, 5),
+             "measures": [{"metric": "cover_stock_value_cost"}], "filters": [NOT_PARTNER_COVER]}, 6, 2, 6, 5),
       chart("May run out: under 30 days of cover", "table",
             {"dimensions": [{"field": "days_of_cover.location_name"}, {"field": "days_of_cover.sku_code"}, {"field": "days_of_cover.product_name"}],
              "measures": [{"field": "days_of_cover.days_of_cover", "agg": "min", "alias": "cover", "label": "Days of cover"},
                           {"field": "days_of_cover.sellable_qty", "agg": "sum", "alias": "qty", "label": "Sellable units"},
                           {"field": "days_of_cover.avg_daily_units_30d", "agg": "sum", "alias": "pace", "label": "Sold per day (30 days)"}],
-             "filters": [{"field": "days_of_cover.cover_band", "op": "eq", "value": "1. Under 30 days"}],
+             "filters": [NOT_PARTNER_COVER, {"field": "days_of_cover.cover_band", "op": "eq", "value": "1. Under 30 days"}],
              "sort": [{"field": "pace", "dir": "desc"}], "limit": 25}, 0, 7, 12, 7),
       chart("Overstock: over a year of cover, by value", "table",
             {"dimensions": [{"field": "days_of_cover.location_name"}, {"field": "days_of_cover.sku_code"}, {"field": "days_of_cover.product_name"}],
              "measures": [{"metric": "cover_stock_value_cost", "alias": "v"},
                           {"field": "days_of_cover.days_of_cover", "agg": "min", "alias": "cover", "label": "Days of cover"}],
-             "filters": [{"field": "days_of_cover.cover_band", "op": "eq", "value": "5. Over a year"}],
+             "filters": [NOT_PARTNER_COVER, {"field": "days_of_cover.cover_band", "op": "eq", "value": "5. Over a year"}],
              "sort": [{"field": "v", "dir": "desc"}], "limit": 25}, 0, 14, 12, 7)]),
 
     ("Instamart",
