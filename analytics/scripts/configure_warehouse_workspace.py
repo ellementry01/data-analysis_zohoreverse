@@ -10,7 +10,8 @@ Re-runnable: every step checks what is already there.
 3. Metrics: RTO rate is computed on channels that report RTO (is_rto_tracked), delivery time on channels that report
    deliveries (is_delivery_tracked); stock_units_no_mrp, over_received_qty; 2.8: stock_value_cost (stock is valued at
    cost) and stock_units_no_cost.
-4. Calculated column sales_segment: Ellementry International (channel EXPORT_B2C) is its own segment, "B2C export".
+4. Calculated column sales_segment (SALES_SEGMENT, set whenever it differs): B2C export, retail by channel group, exports via
+   Dileep, quick commerce (sale-or-return), franchise stores, shop-in-shop, unclassified, other B2B.
 5. Label columns: fulfilment.order_status (readable WMS status) and stock_position_latest.location (closed stores marked).
 Run build_executive_dashboards.py afterwards.
 """
@@ -36,8 +37,23 @@ IMPORTS = [("v_purchase_order_lines", "purchase_order_lines"),     # 2.4: every 
            # 2.19: the reorder check for the Bagru warehouse: plain facts the app turns into order quantities (services/reorder.py)
            ("v_reorder_inputs", "reorder_inputs"),
            ("v_reorder_sales_monthly", "reorder_sales_monthly"),
-           ("v_reorder_data_quality", "reorder_data_quality")]
-B2C_EXPORT = "WHEN channel_code = 'EXPORT_B2C' THEN 'B2C export' "
+           ("v_reorder_data_quality", "reorder_data_quality"),
+           # 2.20: Expand Stock Listing (company-wide usable / unusable / allocated stock) and Goods InTransit
+           ("v_stock_status_latest", "stock_status_latest"),
+           ("v_goods_in_transit", "goods_in_transit")]
+# The whole sales_segment expression (net_sales_daily, sales_orders_daily). 26 Nov 2026 (COO review fix 1): quick-commerce
+# partners are their net SALES (sale-or-return), not "returns"; franchise and shop-in-shop partners (2.15) get their own segments
+# instead of falling into "B2B - other".
+SALES_SEGMENT = ("CASE WHEN channel_code = 'EXPORT_B2C' THEN 'B2C export' "
+                 "WHEN partner_type = 'D2C_CHANNEL_ACCOUNT' THEN CASE channel_group WHEN 'D2C_WEBSITE' THEN 'Own website' "
+                 "WHEN 'MARKETPLACE' THEN 'Marketplaces' WHEN 'OFFLINE_RETAIL' THEN 'Own stores' WHEN 'QUICK_COMMERCE' THEN 'Quick commerce' "
+                 "ELSE 'Retail - other' END "
+                 "WHEN partner_type = 'GROUP_EXPORT' THEN 'Exports via Dileep' "
+                 "WHEN partner_type = 'QUICK_COMMERCE_PARTNER' THEN 'Quick commerce (sale-or-return)' "
+                 "WHEN partner_type = 'FRANCHISE_PARTNER' THEN 'Franchise stores' "
+                 "WHEN partner_type = 'SIS_PARTNER' THEN 'Shop-in-shop (SIS)' "
+                 "WHEN partner_type = 'UNCLASSIFIED' THEN 'B2B & partners (classification pending)' "
+                 "ELSE 'B2B - other' END")
 LABEL_COLUMNS = [
     ("fulfilment", "Order status",
      "CASE shipment_status WHEN 'DELIVERED' THEN 'Delivered' WHEN 'SHIPPED' THEN 'Shipped, no delivery update' "
@@ -49,6 +65,9 @@ LABEL_COLUMNS = [
     # closed stores keep showing the stock they still hold, marked so (store status sheet, BR-035)
     ("stock_position_latest", "Location",
      "CASE WHEN is_active = false THEN location_name || ' (closed)' ELSE location_name END"),
+    # COO review fix 3 (26 Nov 2026): customer returns vs partner credit notes on the Returns dashboard
+    ("returns_daily", "Returned by",
+     "CASE WHEN partner_type = 'D2C_CHANNEL_ACCOUNT' THEN 'Customers (retail)' ELSE 'Partners (credit notes)' END"),
 ]
 
 
@@ -232,11 +251,9 @@ def main() -> int:
         expr = col["expression"]
         if expr.startswith("CAST((") and expr.endswith(") AS TEXT)"):   # stored with the type cast the app adds
             expr = expr[len("CAST(("):-len(") AS TEXT)")]
-        if "EXPORT_B2C" not in expr:
-            assert expr.startswith("CASE WHEN "), expr[:40]
-            expr = "CASE " + B2C_EXPORT + expr[len("CASE "):]
-            s, r = call("PATCH", f"/datasets/{ds(name)}/columns/sales_segment", {"expression": expr, "data_type": "text"})
-            print(f"{name}.sales_segment B2C export: {'OK' if s == 200 else f'FAILED {r}'}")
+        if expr != SALES_SEGMENT:
+            s, r = call("PATCH", f"/datasets/{ds(name)}/columns/sales_segment", {"expression": SALES_SEGMENT, "data_type": "text"})
+            print(f"{name}.sales_segment: {'OK' if s == 200 else f'FAILED {r}'}")
             failures += s != 200
 
     # 5. Readable label columns used by the Fulfilment and Stock dashboards (added or updated in place)

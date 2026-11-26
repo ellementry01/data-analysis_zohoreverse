@@ -161,8 +161,8 @@ export default function ReorderPage() {
             </table>
             {rows.length === 0 && <div className="p-6 text-center text-sm text-slate-500">No SKUs match these filters.</div>}
           </div>}
-          <p className="mt-2 text-xs text-slate-500">Stock position = warehouse + store + stock under GRN − blocked + open PO quantity. Store, GRN and blocked stock are not counted yet
-            (Bagru warehouse only; GRN and blocked have no data source). Stock is from the {day(d.stock_as_of || d.as_of)} report; the planning sheet (grade, MOQ, MLT) is dated {day(d.planning_sheet_date)}.</p>
+          <p className="mt-2 text-xs text-slate-500">Stock position = warehouse + store + stock under GRN − blocked + open PO quantity. Store stock and stock under GRN are not counted yet
+            (Bagru warehouse only; stock under GRN has no data source yet). Blocked = unusable + allocated stock from Expand's Stock Listing (company-wide). Stock is from the {day(d.stock_as_of || d.as_of)} report; the planning sheet (grade, MOQ, MLT) is dated {day(d.planning_sheet_date)}.</p>
         </div>
       )}
 

@@ -98,7 +98,12 @@ def _quarter_start(d: date) -> date:
 
 PRESETS = ["today", "yesterday", "last_7_days", "last_30_days", "last_90_days", "this_week", "last_week",
            "this_month", "last_month", "this_quarter", "last_quarter", "this_year", "last_year",
-           "last_3_months", "last_6_months", "last_12_months", "year_to_date", "all_time"]
+           "last_3_months", "last_6_months", "last_12_months", "year_to_date", "fy_to_date", "last_fy", "all_time"]
+
+
+def _fy_start(d: date) -> date:
+    """Start of the Indian financial year (1 April) that d falls in."""
+    return date(d.year if d.month >= 4 else d.year - 1, 4, 1)
 
 
 def resolve_date_range(v, today: date | None = None) -> tuple[date, date]:
@@ -160,6 +165,11 @@ def resolve_date_range(v, today: date | None = None) -> tuple[date, date]:
         return date(today.year, 1, 1), t1
     if p == "last_year":
         return date(today.year - 1, 1, 1), date(today.year, 1, 1)
+    if p == "fy_to_date":                       # financial year (April-March) to date
+        return _fy_start(today), t1
+    if p == "last_fy":
+        fs = _fy_start(today)
+        return date(fs.year - 1, 4, 1), fs
     if p == "all_time":
         return date(1900, 1, 1), date(2999, 12, 31)
     raise FilterError(f"Unknown date preset '{p}'")

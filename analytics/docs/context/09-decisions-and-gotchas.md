@@ -94,12 +94,17 @@
 | Reorder blocked qty = Stock Listing unusable + allocated, company-wide (owner, 25 Nov 2026, decision D4) | Stock Listing is run Consolidated; it is 0 for every product today. In-transit stock (all leaving Bagru) is shown, not counted |
 | Issue / Receipt from Channel loaded raw and compared before replacing the stock-transfer files (owner, 25 Nov 2026) | Issue matches the old OUT file exactly; Receipt repeats rows per scan and matches only after a de-duplication rule that is not exact on 2 lines |
 | Expand's own Pending PO layout is a new source (`ERP_PENDING_PO`), not a new version of `ERP_PURCHASE_ORDER` | The loader checks a file against its contract before it skips an already-loaded file: changing the old contract would make `load_manifest.py` refuse the older hand-edited files |
+| Transfers after the stock-transfer files (15 Sep 2026) come from Issue / Receipt from Channel (26 Nov 2026, owner's go-ahead for step 3) | Issue matches the old OUT file exactly; Receipt matches after taking the largest NETQTY per document x SKU (3,032 of 3,034). Documents in the old files still come from them |
+| Dashboards open on 'financial year to date' or 'from 1 Apr 2025' with no end (new presets `fy_to_date`, `last_fy`) | Since 2.20 the data runs to yesterday; fixed 15 Sep ends hid every new day |
+| COO fixes 1-3 applied (26 Nov 2026): sales segments, Days of cover without partner balances, retail return rate apart from partner credit notes | 08 'COO readiness review' |
 
 ## Gotchas
 - **Windows Smart App Control (on, enforce mode) blocks SQLAlchemy's compiled modules** in `analytics/backend/.venv` (26 Nov 2026,
   "An Application Control policy has blocked this file"): the app and its tests could not start. The 8 `sqlalchemy/**/*.pyd` files
   were renamed to `.pyd.blocked`, so SQLAlchemy runs its plain-Python modules (same results, a little slower). A reinstall of
   SQLAlchemy brings the blocked files back: rename them again. Smart App Control itself was left on.
+- **`build_executive_dashboards.py` without `--only` rebuilds every dashboard and gives it a new id** (26 Nov 2026: Stock
+  195 -> 205, Fulfilment 196 -> 206). Keys stay, so threads, memories and buttons still work; only saved links break.
 - **Expand daily export: `browser.close()` never returns with the installed Chrome** (25 Nov 2026). `sync/guard.py` limits every step
   (sign-in 5 min, report 15 + 10 min, close 45 s), dumps the stack and kills the driver on overrun. Python runs unbuffered (`-u`).
 - **PowerShell `Add-Content` silently drops lines while another program holds the file** (an editor, OneDrive, `tail -f`): the daily

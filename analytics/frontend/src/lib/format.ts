@@ -42,7 +42,8 @@ export const PRESET_LABELS: Record<string, string> = {
   today: "Today", yesterday: "Yesterday", last_7_days: "Last 7 days", last_30_days: "Last 30 days", last_90_days: "Last 90 days",
   this_week: "This week", last_week: "Last week", this_month: "This month", last_month: "Last month", this_quarter: "This quarter",
   last_quarter: "Last quarter", this_year: "This year", last_year: "Last year", last_3_months: "Last 3 months",
-  last_6_months: "Last 6 months", last_12_months: "Last 12 months", year_to_date: "Year to date", all_time: "All time",
+  last_6_months: "Last 6 months", last_12_months: "Last 12 months", year_to_date: "Year to date",
+  fy_to_date: "Financial year to date", last_fy: "Last financial year", all_time: "All time",
 };
 
 export function describeRange(r: any): string {
