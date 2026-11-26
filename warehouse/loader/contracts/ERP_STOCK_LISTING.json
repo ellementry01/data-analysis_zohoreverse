@@ -1,0 +1,247 @@
+{
+  "source_name": "ERP_STOCK_LISTING",
+  "status": "verified",
+  "verified_against": "ERP_STOCK_LISTING__2026-11-25__e5a12e70.xlsx",
+  "layout": "TABLE",
+  "sheet": {
+    "name": "Sheet1"
+  },
+  "other_sheets": "must_be_empty",
+  "header_row": 1,
+  "column_match": "exact_set",
+  "expected_width": 57,
+  "unnamed_columns": [],
+  "columns": [
+    {
+      "header": "ATTACHPHYPATHIMAGE10",
+      "column": "attachphypathimage10"
+    },
+    {
+      "header": "Product Num",
+      "column": "product_num"
+    },
+    {
+      "header": "Product Name",
+      "column": "product_name"
+    },
+    {
+      "header": "Product Type",
+      "column": "product_type"
+    },
+    {
+      "header": "Product Brand",
+      "column": "product_brand"
+    },
+    {
+      "header": "Product Group",
+      "column": "product_group"
+    },
+    {
+      "header": "Product Category",
+      "column": "product_category"
+    },
+    {
+      "header": "Product Sub Category",
+      "column": "product_sub_category"
+    },
+    {
+      "header": "Product Color",
+      "column": "product_color"
+    },
+    {
+      "header": "Product Description",
+      "column": "product_description"
+    },
+    {
+      "header": "Product HSN",
+      "column": "product_hsn"
+    },
+    {
+      "header": "Product Dimension (L x W x H)",
+      "column": "product_dimension_l_x_w_x_h"
+    },
+    {
+      "header": "Product Net Weight",
+      "column": "product_net_weight"
+    },
+    {
+      "header": "Product Gross Weight",
+      "column": "product_gross_weight"
+    },
+    {
+      "header": "Weight UOM",
+      "column": "weight_uom"
+    },
+    {
+      "header": "Stock Valuation Price",
+      "column": "stock_valuation_price"
+    },
+    {
+      "header": "Usable Stock",
+      "column": "usable_stock"
+    },
+    {
+      "header": "Unusable Stock",
+      "column": "unusable_stock"
+    },
+    {
+      "header": "Allocated Stock",
+      "column": "allocated_stock"
+    },
+    {
+      "header": "Stock Available to Allocate",
+      "column": "stock_available_to_allocate"
+    },
+    {
+      "header": "Product UOM",
+      "column": "product_uom"
+    },
+    {
+      "header": "Product UDF1",
+      "column": "product_udf1"
+    },
+    {
+      "header": "Product UDF2",
+      "column": "product_udf2"
+    },
+    {
+      "header": "Product UDF3",
+      "column": "product_udf3"
+    },
+    {
+      "header": "Product UDF4",
+      "column": "product_udf4"
+    },
+    {
+      "header": "Product UDF5",
+      "column": "product_udf5"
+    },
+    {
+      "header": "Product UDF6",
+      "column": "product_udf6"
+    },
+    {
+      "header": "Product UDF7",
+      "column": "product_udf7"
+    },
+    {
+      "header": "Product UDF8",
+      "column": "product_udf8"
+    },
+    {
+      "header": "Productstocklevel",
+      "column": "productstocklevel"
+    },
+    {
+      "header": "ITEMBATCHNUM",
+      "column": "itembatchnum"
+    },
+    {
+      "header": "ITEMSTOCKQTY",
+      "column": "itemstockqty"
+    },
+    {
+      "header": "ITEMCOLOR",
+      "column": "itemcolor"
+    },
+    {
+      "header": "ITEMSIZE",
+      "column": "itemsize"
+    },
+    {
+      "header": "PRODCONDITIONNAME",
+      "column": "prodconditionname"
+    },
+    {
+      "header": "PRODFITNAME",
+      "column": "prodfitname"
+    },
+    {
+      "header": "ITEMUDF1",
+      "column": "itemudf1"
+    },
+    {
+      "header": "ITEMUDF2",
+      "column": "itemudf2"
+    },
+    {
+      "header": "ITEMUDF3",
+      "column": "itemudf3"
+    },
+    {
+      "header": "ITEMUDF4",
+      "column": "itemudf4"
+    },
+    {
+      "header": "ITEMUDF5",
+      "column": "itemudf5"
+    },
+    {
+      "header": "ITEMUDF6",
+      "column": "itemudf6"
+    },
+    {
+      "header": "ITEMUDF7",
+      "column": "itemudf7"
+    },
+    {
+      "header": "ITEMUDF8",
+      "column": "itemudf8"
+    },
+    {
+      "header": "Item Weight",
+      "column": "item_weight"
+    },
+    {
+      "header": "TOTALPORECEIVABLE",
+      "column": "totalporeceivable"
+    },
+    {
+      "header": "ALLOCATEDFROMPO",
+      "column": "allocatedfrompo"
+    },
+    {
+      "header": "AVAILABLETOALLOCATEFROMPO",
+      "column": "availabletoallocatefrompo"
+    },
+    {
+      "header": "PRODREORDERLEVEL",
+      "column": "prodreorderlevel"
+    },
+    {
+      "header": "STOREQTY",
+      "column": "storeqty"
+    },
+    {
+      "header": "MARKETPLACEALLOCATIONQTY",
+      "column": "marketplaceallocationqty"
+    },
+    {
+      "header": "ACTUALBALANCEQTY",
+      "column": "actualbalanceqty"
+    },
+    {
+      "header": "RETAILSALESPRICESP",
+      "column": "retailsalespricesp"
+    },
+    {
+      "header": "PRODUCTSIZE",
+      "column": "productsize"
+    },
+    {
+      "header": "QTYINHAND",
+      "column": "qtyinhand"
+    },
+    {
+      "header": "CLOSEVALUE",
+      "column": "closevalue"
+    },
+    {
+      "header": "AVGRATE",
+      "column": "avgrate"
+    }
+  ],
+  "business_date": null,
+  "as_of_required": true,
+  "note": "Dynamic Report 310 Stock Listing Details, Consolidated, all channels: company-wide stock per product (QTYINHAND = the Inventory Position total), embedded pictures removed by the export"
+}

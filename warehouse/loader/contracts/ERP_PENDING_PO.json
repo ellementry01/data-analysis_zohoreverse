@@ -1,0 +1,198 @@
+{
+  "source_name": "ERP_PENDING_PO",
+  "status": "verified",
+  "verified_against": "ERP_PURCHASE_ORDER__2026-11-26__1479b0ff.xlsx",
+  "layout": "TABLE",
+  "sheet": {
+    "name": "Sheet1"
+  },
+  "other_sheets": "must_be_empty",
+  "header_row": 1,
+  "column_match": "exact_set",
+  "expected_width": 44,
+  "unnamed_columns": [],
+  "columns": [
+    {
+      "header": "DOCNUM",
+      "column": "docnum"
+    },
+    {
+      "header": "DOCOPENDATE",
+      "column": "docopendate"
+    },
+    {
+      "header": "DOCREFNUM",
+      "column": "docrefnum"
+    },
+    {
+      "header": "DOCREFDATE",
+      "column": "docrefdate"
+    },
+    {
+      "header": "CONTACTNAME",
+      "column": "contactname"
+    },
+    {
+      "header": "PRODTYPENAME",
+      "column": "prodtypename"
+    },
+    {
+      "header": "PRODGROUPNAME",
+      "column": "prodgroupname"
+    },
+    {
+      "header": "Category",
+      "column": "category"
+    },
+    {
+      "header": "Sub Category",
+      "column": "sub_category"
+    },
+    {
+      "header": "PRODBRANDNAME",
+      "column": "prodbrandname"
+    },
+    {
+      "header": "PRODNUM",
+      "column": "prodnum"
+    },
+    {
+      "header": "Products Name",
+      "column": "products_name"
+    },
+    {
+      "header": "PRODDESC",
+      "column": "proddesc"
+    },
+    {
+      "header": "BUYERNUMBER",
+      "column": "buyernumber"
+    },
+    {
+      "header": "BUYERDESC",
+      "column": "buyerdesc"
+    },
+    {
+      "header": "DOCDUEDATE",
+      "column": "docduedate"
+    },
+    {
+      "header": "ORDERQTY",
+      "column": "orderqty"
+    },
+    {
+      "header": "GRNQTY",
+      "column": "grnqty"
+    },
+    {
+      "header": "ADJUSTEDGRNQTY",
+      "column": "adjustedgrnqty"
+    },
+    {
+      "header": "Returned Qty",
+      "column": "returned_qty"
+    },
+    {
+      "header": "Returned Value",
+      "column": "returned_value"
+    },
+    {
+      "header": "ACTUALGRNADJQTY AFTERRETURN",
+      "column": "actualgrnadjqty_afterreturn"
+    },
+    {
+      "header": "PENDING",
+      "column": "pending"
+    },
+    {
+      "header": "PendingOnGRN",
+      "column": "pendingongrn"
+    },
+    {
+      "header": "UOM",
+      "column": "uom"
+    },
+    {
+      "header": "PURCHASEPRICE",
+      "column": "purchaseprice"
+    },
+    {
+      "header": "CURRENCYCODE",
+      "column": "currencycode"
+    },
+    {
+      "header": "Purchase Amount FC",
+      "column": "purchase_amount_fc"
+    },
+    {
+      "header": "Purchase Amount",
+      "column": "purchase_amount"
+    },
+    {
+      "header": "STATUS",
+      "column": "status"
+    },
+    {
+      "header": "ATTACHPHYPATHIMAGE10",
+      "column": "attachphypathimage10"
+    },
+    {
+      "header": "BALANCE/EXCESSQty",
+      "column": "balance_excessqty"
+    },
+    {
+      "header": "PENDINGAMOUNT",
+      "column": "pendingamount"
+    },
+    {
+      "header": "INDNUM",
+      "column": "indnum"
+    },
+    {
+      "header": "BALANCE_PO_ADJQTY",
+      "column": "balance_po_adjqty"
+    },
+    {
+      "header": "Supplier Invoice Rate",
+      "column": "supplier_invoice_rate"
+    },
+    {
+      "header": "Approve Excess Gin Qty",
+      "column": "approve_excess_gin_qty"
+    },
+    {
+      "header": "GRNNUM",
+      "column": "grnnum"
+    },
+    {
+      "header": "GRNDOCCREATEDDATE",
+      "column": "grndoccreateddate"
+    },
+    {
+      "header": "GRNDOCOPENDATE",
+      "column": "grndocopendate"
+    },
+    {
+      "header": "DIFFSUPRATEPORATE",
+      "column": "diffsuprateporate"
+    },
+    {
+      "header": "CREATEDBYUSER",
+      "column": "createdbyuser"
+    },
+    {
+      "header": "PARTNERNAME",
+      "column": "partnername"
+    },
+    {
+      "header": "OPENPURCHASEORDERS",
+      "column": "openpurchaseorders"
+    }
+  ],
+  "business_date": {
+    "header": "DOCOPENDATE",
+    "format": "excel_datetime"
+  },
+  "as_of_required": true,
+  "note": "Dynamic Report 31 Pending Purchase Order as Expand gives it (ERP_PURCHASE_ORDER is the hand-edited layout with an added Document Remark). Same PO lines; no Document Remark, so staging takes the type from earlier exports of the PO, else the supplier's POs, else PURCHASE (BR-031)"
+}

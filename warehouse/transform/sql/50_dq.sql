@@ -28,7 +28,7 @@ FROM (SELECT (SELECT count(*) FROM stg.retail_return WHERE return_date BETWEEN (
 INSERT INTO dq SELECT 'inventory_units_reconcile', 'core.fact_inventory_snapshot', 'ERROR', CASE WHEN abs(a - b) > 0.001 THEN 1 ELSE 0 END,
        format('ERP stock report units in period: staged %s, fact %s', a, b)
 FROM (SELECT coalesce((SELECT sum(on_hand_qty) FROM stg.inventory_snapshot WHERE source_name = 'ERP_INVENTORY_SNAPSHOT'
-                         AND snapshot_date BETWEEN (SELECT period_start FROM ctx) - 1 AND (SELECT period_end FROM ctx)), 0) a,
+                         AND snapshot_date BETWEEN (SELECT period_start FROM ctx) - 1 AND (SELECT period_end FROM ctx) + 1), 0) a,
              coalesce((SELECT sum(on_hand_qty) FROM core.fact_inventory_snapshot WHERE source_name = 'ERP_INVENTORY_SNAPSHOT'), 0) b) x;
 
 INSERT INTO dq SELECT 'shipment_rows_reconcile', 'core.fact_shipment', 'ERROR', abs(a - b), format('staged in-period deliveries %s, fact rows %s', a, b)
@@ -126,7 +126,7 @@ INSERT INTO dq SELECT 'outside_period_excluded', t, 'WARN', n, 'rows outside the
     UNION ALL SELECT 'stg.purchase_order', count(*) FILTER (WHERE po_date NOT BETWEEN (SELECT period_start FROM ctx) AND (SELECT period_end FROM ctx)) FROM stg.purchase_order
     UNION ALL SELECT 'stg.blinkit_sales', count(*) FILTER (WHERE order_date NOT BETWEEN (SELECT period_start FROM ctx) AND (SELECT period_end FROM ctx)) FROM stg.blinkit_sales
     UNION ALL SELECT 'stg.instamart_sales', count(*) FILTER (WHERE order_date NOT BETWEEN (SELECT period_start FROM ctx) AND (SELECT period_end FROM ctx)) FROM stg.instamart_sales
-    UNION ALL SELECT 'stg.inventory_snapshot', count(*) FILTER (WHERE snapshot_date NOT BETWEEN (SELECT period_start FROM ctx) - 1 AND (SELECT period_end FROM ctx)) FROM stg.inventory_snapshot) x;
+    UNION ALL SELECT 'stg.inventory_snapshot', count(*) FILTER (WHERE snapshot_date NOT BETWEEN (SELECT period_start FROM ctx) - 1 AND (SELECT period_end FROM ctx) + 1) FROM stg.inventory_snapshot) x;
 
 INSERT INTO dq SELECT 'unparseable_dates', t, 'WARN', n, 'non-empty date text that is not a valid date; row excluded' FROM (
     SELECT 'stg.retail_sales' t, count(*) FILTER (WHERE bill_date IS NULL AND bill_date_raw IS NOT NULL) n FROM stg.retail_sales

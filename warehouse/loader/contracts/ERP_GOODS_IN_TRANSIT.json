@@ -1,0 +1,39 @@
+{
+  "source_name": "ERP_GOODS_IN_TRANSIT",
+  "status": "verified",
+  "verified_against": "ERP_GOODS_IN_TRANSIT__2026-11-25__f3fd0aba.xlsx",
+  "layout": "TABLE",
+  "sheet": {
+    "name": "Sheet1"
+  },
+  "other_sheets": "must_be_empty",
+  "header_row": 1,
+  "column_match": "exact_set",
+  "expected_width": 5,
+  "unnamed_columns": [],
+  "columns": [
+    {
+      "header": "DOCNUM",
+      "column": "docnum"
+    },
+    {
+      "header": "PRODNUM",
+      "column": "prodnum"
+    },
+    {
+      "header": "PRODNAME",
+      "column": "prodname"
+    },
+    {
+      "header": "PRODUCTQTY",
+      "column": "productqty"
+    },
+    {
+      "header": "PRODUCTVALUES",
+      "column": "productvalues"
+    }
+  ],
+  "business_date": null,
+  "as_of_required": true,
+  "note": "Dynamic Report 268 Goods InTransit: issue documents not yet received, per product"
+}

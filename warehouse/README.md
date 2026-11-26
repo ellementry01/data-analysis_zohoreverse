@@ -1,4 +1,4 @@
-# Ellementry Data Warehouse — v2.17
+# Ellementry Data Warehouse — v2.20
 
 Target: PostgreSQL 16+ (local; runs on the PostgreSQL 18 service on this PC), portable to a cloud warehouse later.
 Status: v2.4 = v2.3 plus the supply / fulfilment / stock dashboard fixes (below). v2.3 = v2.2 (business-first model,
@@ -110,6 +110,17 @@ SKU. New views for the dashboards built on 2 Nov: `mart.v_slow_stock` (days sinc
 `mart.v_partner_stock_monthly` (sent / returned / sold / balance at sale-or-return partners), and `v_days_of_cover`
 gains `stock_value_cost`, `category_label`, `cover_band`. The Shopify returns export was not loaded: every reason in it
 is "other-reason".
+
+2.20 (`sql/280_expand_daily_sources.sql`, 25-26 Nov 2026): the **daily Expand export** (`../expand-data-sync`) feeds the
+warehouse every morning, and `prototype_period_end` = `yesterday` (resolved by `transform` when it runs; `reconcile.py` uses the
+period the last build recorded; snapshots of the morning after the period end are kept). Seven new sources, all in Expand's own
+layouts (contracts built with `python -m loader.build_contracts <samples> --only SOURCE ...`):
+- used: `ERP_STOCK_LISTING` -> `core.fact_stock_status` / `mart.v_stock_status_latest` (company-wide; reorder blocked qty =
+  unusable + allocated); `ERP_GOODS_IN_TRANSIT` -> `core.fact_goods_in_transit` / `mart.v_goods_in_transit` (destination from Issue
+  to Channel); `ERP_PENDING_PO` read with the hand-edited `ERP_PURCHASE_ORDER` files into `stg.purchase_order` (no Document
+  Remark: type from earlier exports of the PO, else the supplier's POs, else PURCHASE; column `document_type_basis`);
+- raw only: `ERP_PURCHASE_GRN`, `ERP_ISSUE_TO_CHANNEL` (equals the old transfer OUT file exactly), `ERP_RECEIPT_FROM_CHANNEL`
+  (one row per scan), `ERP_PRODUCT_MASTER_LIST` (one row per SKU and price version).
 
 2.14 (`sql/220_grn_register.sql`): the **ERP goods-receipt register** (MRN Register, downloaded from the ERP on 2 Nov
 2026) as a source, `ERP_GRN_REGISTER`. The report prints a GRN header row plus item rows and repeats item rows once per

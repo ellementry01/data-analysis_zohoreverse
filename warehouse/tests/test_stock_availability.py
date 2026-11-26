@@ -1,7 +1,7 @@
 """
-Stock availability (schema 2.18): the reorder-sheet normaliser, and the rules of mart.v_stock_availability.
+Reorder inputs (schema 2.19): the reorder-sheet normaliser, and the rules of the mart.v_reorder_* views.
 
-The view tests need DW_TRANSFORM_DB: a disposable, loaded and built database with migration 260 applied and a
+The view tests need DW_TRANSFORM_DB: a disposable, loaded and built database with migrations 260 and 270 applied and a
 reorder sheet loaded, e.g.
 
     DW_DATABASE=<copy> python dw.py pytest -q tests/test_stock_availability.py
@@ -64,7 +64,8 @@ def test_sheet_command_writes_the_csv_and_the_log(tmp_path):
     assert got[0] == npm.HEADERS and len(got) == 2 and "SKU_PLANNING_MASTER" in log.read_text(encoding="utf-8")
 
 
-# ----------------------------------------------------------------------------- the view
+
+# ----------------------------------------------------------------------------- the views
 
 DB = os.environ.get("DW_TRANSFORM_DB")
 needs_db = pytest.mark.skipif(not DB, reason="set DW_TRANSFORM_DB to a loaded, disposable database")
@@ -76,39 +77,42 @@ def q(sql, *a):
 
 
 @needs_db
-def test_availability_covers_continued_trading_products_once():
-    (n, distinct), = q("SELECT count(*), count(DISTINCT sku_code) FROM mart.v_stock_availability")
+def test_inputs_have_one_row_per_product_and_only_continued_ones_can_be_ordered():
+    (n, distinct), = q("SELECT count(*), count(DISTINCT sku_code) FROM mart.v_reorder_inputs")
+    assert n == distinct
     (cont,), = q("SELECT count(*) FROM core.dim_product WHERE lifecycle_status = 'CONTINUED' AND item_type = 'TRADING' AND NOT is_unknown_member")
-    assert n == distinct == cont
-    assert not q("SELECT 1 FROM mart.v_stock_availability v JOIN core.dim_product p USING (sku_code) WHERE p.lifecycle_status <> 'CONTINUED'")
+    assert (q("SELECT count(*) FROM mart.v_reorder_inputs WHERE lifecycle_status = 'CONTINUED'"))[0][0] == cont
+    assert not q("SELECT 1 FROM mart.v_reorder_inputs WHERE can_be_ordered AND (lifecycle_status <> 'CONTINUED' OR is_on_hold)")
+    assert not q("SELECT 1 FROM mart.v_reorder_inputs WHERE grade IS NOT NULL AND grade NOT IN ('A', 'B', 'C')")
 
 
 @needs_db
-def test_ideal_reorder_and_status_follow_the_rule():
-    bad = q("""SELECT sku_code FROM mart.v_stock_availability WHERE
-        target_days <> mlt_days + transit_buffer_days
-        OR ideal_qty <> ceil(units_sold_in_window / sales_days * target_days)
-        OR available_qty <> stock_qty + on_order_qty
-        OR shortfall_qty <> greatest(ideal_qty - available_qty, 0)
-        OR reorder_qty < shortfall_qty
-        OR (moq > 0 AND reorder_qty %% moq <> 0)
-        OR (moq > 0 AND reorder_qty - shortfall_qty >= moq)
-        OR (coalesce(moq, 0) = 0 AND reorder_qty <> shortfall_qty)
-        OR (availability_status = '1. Reorder now') <> (daily_sales > 0 AND available_qty < ideal_qty)
-        OR (reorder_qty > 0 AND availability_status <> '1. Reorder now')
-        OR (availability_status = '5. No recent sales') <> (daily_sales = 0)""")
-    assert not bad, bad[:5]
+def test_stock_and_open_orders_match_the_stock_and_purchase_order_views():
+    assert q("""SELECT 1 FROM mart.v_reorder_inputs i WHERE i.warehouse_qty <> coalesce((SELECT sum(on_hand_qty) FROM mart.v_stock_position_latest s
+        WHERE s.sku_code = i.sku_code AND s.location_code = (SELECT setting_value FROM meta.pipeline_setting WHERE setting_key = 'goods_receipt_location')), 0)
+        OR i.open_po_qty <> coalesce((SELECT sum(pending_qty) FROM mart.v_open_purchase_orders o WHERE o.sku_code = i.sku_code), 0)""") == []
+    assert not q("SELECT 1 FROM mart.v_reorder_inputs WHERE store_qty <> 0 OR blocked_qty <> 0 OR stock_under_grn_qty <> 0")
 
 
 @needs_db
-def test_missing_mlt_uses_the_default_and_bulk_channels_do_not_count():
-    (default,), = q("SELECT setting_value::INT FROM meta.pipeline_setting WHERE setting_key = 'availability.default_mlt_days'")
-    assert not q("SELECT 1 FROM mart.v_stock_availability WHERE mlt_is_default AND mlt_days <> %s", default)
-    assert not q("SELECT 1 FROM mart.v_stock_availability WHERE NOT mlt_is_default AND mlt_days <> mlt_days_in_sheet")
-    (bulk_in,), = q("""SELECT count(*) FROM mart.v_stock_availability v WHERE v.units_sold_in_window <> (
-        SELECT coalesce(sum(s.quantity), 0) FROM core.fact_sales_line s JOIN core.dim_product p ON p.product_key = s.product_key
-        JOIN core.dim_date d ON d.date_key = s.bill_date_key JOIN core.dim_channel c ON c.channel_key = s.channel_key
-        JOIN core.dim_partner pt ON pt.partner_key = s.partner_key
-        WHERE p.sku_code = v.sku_code AND NOT pt.is_internal AND c.channel_code NOT IN ('B2B', 'EXPORT_DIRECT', 'EXPORT_VIA_DILEEP', '#UNKNOWN')
-          AND d.calendar_date > v.sales_to - 365 AND d.calendar_date <= v.sales_to)""")
-    assert bulk_in == 0
+def test_monthly_sales_are_net_of_returns_and_leave_out_the_excluded_channels():
+    assert not q("SELECT 1 FROM mart.v_reorder_sales_monthly WHERE net_units <> units_sold - units_returned")
+    (excluded,), = q("SELECT setting_value FROM meta.pipeline_setting WHERE setting_key = 'reorder.excluded_channels'")
+    codes = [c.strip() for c in excluded.split(",")]
+    (expect,), = q("""SELECT coalesce(sum(units_sold - units_returned), 0) FROM mart.v_net_sales_daily
+        WHERE item_type = 'TRADING' AND sku_code IS NOT NULL AND NOT (channel_code = ANY (%s))""", codes)
+    (got,), = q("SELECT coalesce(sum(net_units), 0) FROM mart.v_reorder_sales_monthly")
+    assert got == expect
+    for c in ("FRANCHISE", "SIS", "OWN_STORE", "WEBSITE", "AMAZON_FBA"):       # stores and franchise count (owner, 18 Nov 2026)
+        assert c not in codes
+    assert q("SELECT count(*) FROM mart.v_reorder_sales_monthly WHERE NOT is_complete_month AND month_start_date > data_through")[0][0] == 0
+
+
+@needs_db
+def test_data_quality_lists_each_gap_for_orderable_products_and_the_excluded_ones():
+    assert not q("""SELECT 1 FROM mart.v_reorder_data_quality d JOIN mart.v_reorder_inputs i USING (sku_code)
+        WHERE d.issue IN ('Missing MOQ', 'Missing MLT', 'Missing or unknown grade', 'No sales in 12 months') AND NOT i.can_be_ordered""")
+    (missing_moq,), = q("SELECT count(*) FROM mart.v_reorder_inputs WHERE can_be_ordered AND moq IS NULL")
+    assert q("SELECT count(*) FROM mart.v_reorder_data_quality WHERE issue = 'Missing MOQ'")[0][0] == missing_moq
+    (excluded,), = q("SELECT count(*) FROM mart.v_reorder_inputs WHERE NOT can_be_ordered")
+    assert q("SELECT count(*) FROM mart.v_reorder_data_quality WHERE issue = 'Excluded from ordering'")[0][0] == excluded

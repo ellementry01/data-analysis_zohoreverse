@@ -3,6 +3,10 @@ exports/
 reports/
 backups/
 archive/
+# the Expand export is its own private repository
+expand-data-sync/
+# virtual environments
+**/.venv/
 # secrets
 **/.env
 **/.env.*

@@ -1,0 +1,134 @@
+{
+  "source_name": "ERP_PURCHASE_GRN",
+  "status": "verified",
+  "verified_against": "ERP_PURCHASE_GRN__2026-04-01_2026-11-24__2343ab89.xlsx",
+  "layout": "TABLE",
+  "sheet": {
+    "name": "Sheet1"
+  },
+  "other_sheets": "must_be_empty",
+  "header_row": 1,
+  "column_match": "exact_set",
+  "expected_width": 28,
+  "unnamed_columns": [],
+  "columns": [
+    {
+      "header": "PO Num",
+      "column": "po_num"
+    },
+    {
+      "header": "Vendor Name",
+      "column": "vendor_name"
+    },
+    {
+      "header": "PO Date",
+      "column": "po_date"
+    },
+    {
+      "header": "PO Due Date",
+      "column": "po_due_date"
+    },
+    {
+      "header": "Prod Type",
+      "column": "prod_type"
+    },
+    {
+      "header": "Prod Group",
+      "column": "prod_group"
+    },
+    {
+      "header": "Prod Category",
+      "column": "prod_category"
+    },
+    {
+      "header": "Prod Sub Category",
+      "column": "prod_sub_category"
+    },
+    {
+      "header": "Prod Brand",
+      "column": "prod_brand"
+    },
+    {
+      "header": "Prod Num",
+      "column": "prod_num"
+    },
+    {
+      "header": "Product Name",
+      "column": "product_name"
+    },
+    {
+      "header": "DF / Indent No",
+      "column": "df_indent_no"
+    },
+    {
+      "header": "PO Doc Qty",
+      "column": "po_doc_qty"
+    },
+    {
+      "header": "UOM",
+      "column": "uom"
+    },
+    {
+      "header": "GIN Num",
+      "column": "gin_num"
+    },
+    {
+      "header": "GIN Date",
+      "column": "gin_date"
+    },
+    {
+      "header": "GIN Doc Qty",
+      "column": "gin_doc_qty"
+    },
+    {
+      "header": "GIN UOM",
+      "column": "gin_uom"
+    },
+    {
+      "header": "Accepted Qty",
+      "column": "accepted_qty"
+    },
+    {
+      "header": "Rejected Qty",
+      "column": "rejected_qty"
+    },
+    {
+      "header": "RRG Num",
+      "column": "rrg_num"
+    },
+    {
+      "header": "RRG Qty",
+      "column": "rrg_qty"
+    },
+    {
+      "header": "Rejection Reason",
+      "column": "rejection_reason"
+    },
+    {
+      "header": "BILLPAYNUM",
+      "column": "billpaynum"
+    },
+    {
+      "header": "Supp Inv No",
+      "column": "supp_inv_no"
+    },
+    {
+      "header": "Supp Inv Date",
+      "column": "supp_inv_date"
+    },
+    {
+      "header": "Supp Inv Ref No",
+      "column": "supp_inv_ref_no"
+    },
+    {
+      "header": "Supp Inv Ref Date",
+      "column": "supp_inv_ref_date"
+    }
+  ],
+  "business_date": {
+    "header": "PO Date",
+    "format": "excel_datetime"
+  },
+  "as_of_required": false,
+  "note": "Dynamic Report 278 Purchase Goods Receipt Note: PO lines with their goods-in notes (GIN Date is empty on lines not yet received, so the period comes from PO Date)"
+}

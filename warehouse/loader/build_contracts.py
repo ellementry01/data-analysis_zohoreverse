@@ -6,7 +6,7 @@ file that differs (missing column, new column, wrong sheet...). When the ERP
 genuinely changes an export, the fix is deliberate: regenerate / edit the
 contract, regenerate the raw DDL, review both in git.
 
-Run:  python -m loader.build_contracts <folder with the sample files>
+Run:  python -m loader.build_contracts <folder with the sample files> [--only SOURCE ...]
 """
 from __future__ import annotations
 
@@ -76,12 +76,40 @@ SPEC = {
     "AMAZON_CUSTOMER_RETURNS": ("484681020741.csv", {"name": "CSV"}, "must_be_empty",
                                 {"header": "return-date", "format": "iso_timestamp"}, False, {}),
     "INSTAMART_INVENTORY":    ("Instamart_inventory_26_sep_26.xlsx", {"pattern": r"^ItemInventory_\d+$"}, "must_be_empty", None, True, {}),
+    # Daily Expand export (expand-data-sync), raw Dynamic Reports as Expand gives them; verified on the files of 25 Nov 2026.
+    "ERP_STOCK_LISTING":      ("ERP_STOCK_LISTING__2026-11-25__e5a12e70.xlsx", {"name": "Sheet1"}, "must_be_empty", None, True,
+                               {"note": "Dynamic Report 310 Stock Listing Details, Consolidated, all channels: company-wide stock per "
+                                        "product (QTYINHAND = the Inventory Position total), embedded pictures removed by the export"}),
+    "ERP_GOODS_IN_TRANSIT":   ("ERP_GOODS_IN_TRANSIT__2026-11-25__f3fd0aba.xlsx", {"name": "Sheet1"}, "must_be_empty", None, True,
+                               {"note": "Dynamic Report 268 Goods InTransit: issue documents not yet received, per product"}),
+    "ERP_PURCHASE_GRN":       ("ERP_PURCHASE_GRN__2026-04-01_2026-11-24__2343ab89.xlsx", {"name": "Sheet1"}, "must_be_empty",
+                               {"header": "PO Date", "format": "excel_datetime"}, False,
+                               {"note": "Dynamic Report 278 Purchase Goods Receipt Note: PO lines with their goods-in notes "
+                                        "(GIN Date is empty on lines not yet received, so the period comes from PO Date)"}),
+    "ERP_ISSUE_TO_CHANNEL":   ("ERP_ISSUE_TO_CHANNEL__2026-04-01_2026-11-24__1df09b5c.xlsx", {"name": "Sheet1"}, "must_be_empty",
+                               {"header": "DOCOPENDATE", "format": "excel_datetime"}, False,
+                               {"note": "Dynamic Report 220 Issue to Channel Report: stock sent from one channel to another"}),
+    "ERP_RECEIPT_FROM_CHANNEL": ("ERP_RECEIPT_FROM_CHANNEL__2026-04-01_2026-11-24__82032218.xlsx", {"name": "Sheet1"}, "must_be_empty",
+                               {"header": "DOCOPENDATE", "format": "excel_datetime"}, False,
+                               {"note": "Dynamic Report 402 Receipt from Channel: receipts of issued stock; REFNO = the issue document"}),
+    "ERP_PENDING_PO":         ("ERP_PURCHASE_ORDER__2026-11-26__1479b0ff.xlsx", {"name": "Sheet1"}, "must_be_empty",
+                               {"header": "DOCOPENDATE", "format": "excel_datetime"}, True,
+                               {"note": "Dynamic Report 31 Pending Purchase Order as Expand gives it (ERP_PURCHASE_ORDER is the hand-edited "
+                                        "layout with an added Document Remark). Same PO lines; no Document Remark, so staging takes the type "
+                                        "from earlier exports of the PO, else the supplier's POs, else PURCHASE (BR-031)"}),
+    "ERP_PRODUCT_MASTER_LIST": ("ERP_ITEM_MASTER__2026-11-26__fc200bbc.xlsx", {"name": "Sheet1"}, "must_be_empty", None, True,
+                               {"note": "Dynamic Report 18 Product Master List as Expand gives it: one row per SKU and price version "
+                                        "(MRP, cost, tax), with repeats; ERP_ITEM_MASTER is the hand-made one-row-per-SKU file. Loaded raw "
+                                        "only until the business says which price row is current"}),
 }
 
 
-def build(sample_dir: Path) -> None:
+def build(sample_dir: Path, only: set[str] | None = None) -> None:
+    """only: rebuild just these sources (their sample files are in sample_dir); the other contracts are left as they are."""
     CONTRACTS.mkdir(exist_ok=True)
     for source, (fname, sheet, other, bdate, as_of_req, extra) in SPEC.items():
+        if only and source not in only:
+            continue
         book = read_workbook(sample_dir / fname)
         sname = sheet.get("name") or next(n for n in book if re.match(sheet["pattern"], n))
         header = book[sname][0]
@@ -98,7 +126,14 @@ def build(sample_dir: Path) -> None:
         }
         if "ignored_sheets_note" in extra:
             contract["ignored_sheets_note"] = extra["ignored_sheets_note"]
+        if "note" in extra:
+            contract["note"] = extra["note"]
         write(contract)
+    if only:
+        unknown = only - set(SPEC)
+        if unknown:
+            raise SystemExit(f"--only names no table source: {sorted(unknown)}")
+        return
 
     # Product master: Sheet1 carries product columns FOLLOWED by a stale copy of
     # the stock report. Only the product columns are loaded; the rest is ignored
@@ -159,4 +194,9 @@ def write(contract: dict) -> None:
 
 
 if __name__ == "__main__":
-    build(Path(sys.argv[1] if len(sys.argv) > 1 else "."))
+    args = sys.argv[1:]
+    only = None
+    if "--only" in args:
+        i = args.index("--only")
+        only, args = set(args[i + 1:]), args[:i]
+    build(Path(args[0] if args else "."), only)

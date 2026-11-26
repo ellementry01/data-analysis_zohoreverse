@@ -5,7 +5,7 @@ Builds stg -> core -> mart from raw, in ONE transaction.
 
 * Everything commits together or nothing does: dashboards never see half a build.
 * Settings (period, partner_list_complete) are read from meta.pipeline_setting and
-  recorded on the run.
+  recorded on the run. The period end may be 'yesterday' (resolved when the run starts).
 * Data-quality checks are written to meta.dq_check_result for the run. Any check
   with severity ERROR that fails stops the run: the whole build is rolled back
   and the previous good state stays in place. The failed attempt is still logged.
@@ -31,18 +31,30 @@ CORE_TABLES = ["dim_product", "dim_location", "dim_channel", "dim_partner", "dim
                "fact_purchase_order_line", "fact_goods_receipt_line", "bridge_goods_receipt_grn", "fact_partner_sellout",
                "fact_inventory_snapshot", "fact_stock_movement", "fact_shipment", "bridge_shipment_sku",
                "fact_return_reason_line", "fact_grn_line", "fact_erp_document_movement",
-               "dim_product_planning"]
+               "dim_product_planning", "fact_stock_status", "fact_goods_in_transit"]
 
 
 class QualityGateFailed(Exception):
     pass
 
 
+def resolve_period_end(value: str, today=None) -> str:
+    """prototype_period_end is a fixed YYYY-MM-DD or 'yesterday' (the day before the run, India time: the daily Expand
+    export brings every report up to yesterday)."""
+    import datetime as dt
+    v = (value or "").strip().lower()
+    if v == "yesterday":
+        today = today or (dt.datetime.now(dt.timezone.utc) + dt.timedelta(hours=5, minutes=30)).date()
+        return (today - dt.timedelta(days=1)).isoformat()
+    dt.date.fromisoformat(v)            # anything else must be a date
+    return v
+
+
 def run(dbname: str, started_by: str) -> int:
     with psycopg.connect(dbname=dbname, autocommit=False) as conn:
         s = dict(conn.execute("SELECT setting_key, setting_value FROM meta.pipeline_setting").fetchall())
         conn.rollback()
-        start, end = s["prototype_period_start"], s["prototype_period_end"]
+        start, end = s["prototype_period_start"], resolve_period_end(s["prototype_period_end"])
         complete = s.get("partner_list_complete", "false").lower() == "true"
         try:
             run_id = conn.execute(

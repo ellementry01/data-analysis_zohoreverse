@@ -38,8 +38,9 @@ def num(s: pd.Series) -> pd.Series:
 
 
 def main(exports: Path) -> int:
-    start, end = [pd.Timestamp(v) for v in sql("SELECT max(setting_value) FILTER (WHERE setting_key = 'prototype_period_start'), "
-                                               "max(setting_value) FILTER (WHERE setting_key = 'prototype_period_end') FROM meta.pipeline_setting")[0]]
+    # the period of the last successful build (the setting may say 'yesterday': the build recorded the date it used)
+    start, end = [pd.Timestamp(v) for v in sql("SELECT period_start, period_end FROM meta.transform_run WHERE status = 'SUCCEEDED' "
+                                               "ORDER BY transform_run_id DESC LIMIT 1")[0]]
     inside = lambda d: (d >= start) & (d <= end + pd.Timedelta(days=1) - pd.Timedelta(seconds=1))
     checks = []
 

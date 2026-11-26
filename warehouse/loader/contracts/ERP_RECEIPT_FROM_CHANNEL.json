@@ -1,0 +1,150 @@
+{
+  "source_name": "ERP_RECEIPT_FROM_CHANNEL",
+  "status": "verified",
+  "verified_against": "ERP_RECEIPT_FROM_CHANNEL__2026-04-01_2026-11-24__82032218.xlsx",
+  "layout": "TABLE",
+  "sheet": {
+    "name": "Sheet1"
+  },
+  "other_sheets": "must_be_empty",
+  "header_row": 1,
+  "column_match": "exact_set",
+  "expected_width": 32,
+  "unnamed_columns": [],
+  "columns": [
+    {
+      "header": "DOCNUM",
+      "column": "docnum"
+    },
+    {
+      "header": "DOCOPENDATE",
+      "column": "docopendate"
+    },
+    {
+      "header": "REFNO",
+      "column": "refno"
+    },
+    {
+      "header": "ISSUETOCHANNEL",
+      "column": "issuetochannel"
+    },
+    {
+      "header": "RECEIPTFROMCHANNEL",
+      "column": "receiptfromchannel"
+    },
+    {
+      "header": "PRODNUM",
+      "column": "prodnum"
+    },
+    {
+      "header": "PRODNAME",
+      "column": "prodname"
+    },
+    {
+      "header": "PRODDESC",
+      "column": "proddesc"
+    },
+    {
+      "header": "STORENAME",
+      "column": "storename"
+    },
+    {
+      "header": "BINNUM",
+      "column": "binnum"
+    },
+    {
+      "header": "STOREQTY",
+      "column": "storeqty"
+    },
+    {
+      "header": "RATE",
+      "column": "rate"
+    },
+    {
+      "header": "AMOUNT",
+      "column": "amount"
+    },
+    {
+      "header": "CGSTAMOUNT",
+      "column": "cgstamount"
+    },
+    {
+      "header": "SGSTAMOUNT",
+      "column": "sgstamount"
+    },
+    {
+      "header": "IGSTAMOUNT",
+      "column": "igstamount"
+    },
+    {
+      "header": "TOTALTAX",
+      "column": "totaltax"
+    },
+    {
+      "header": "AMOUNTPLUSTAX",
+      "column": "amountplustax"
+    },
+    {
+      "header": "SCANQTY",
+      "column": "scanqty"
+    },
+    {
+      "header": "SCANDUEQTY",
+      "column": "scandueqty"
+    },
+    {
+      "header": "SCANNERNAME",
+      "column": "scannername"
+    },
+    {
+      "header": "RETUENQTY",
+      "column": "retuenqty"
+    },
+    {
+      "header": "NETQTY",
+      "column": "netqty"
+    },
+    {
+      "header": "RECEIPTQTY",
+      "column": "receiptqty"
+    },
+    {
+      "header": "INVQTY",
+      "column": "invqty"
+    },
+    {
+      "header": "DOCUMENTCREATEUSERNAME",
+      "column": "documentcreateusername"
+    },
+    {
+      "header": "DOCAPPROVEDUSERNAME",
+      "column": "docapprovedusername"
+    },
+    {
+      "header": "TRANSPORTERNAME",
+      "column": "transportername"
+    },
+    {
+      "header": "VEHICLENO",
+      "column": "vehicleno"
+    },
+    {
+      "header": "VEHICLEOUTTIME",
+      "column": "vehicleouttime"
+    },
+    {
+      "header": "GATEPASSNO",
+      "column": "gatepassno"
+    },
+    {
+      "header": "GATEPASSCREATEDBY",
+      "column": "gatepasscreatedby"
+    }
+  ],
+  "business_date": {
+    "header": "DOCOPENDATE",
+    "format": "excel_datetime"
+  },
+  "as_of_required": false,
+  "note": "Dynamic Report 402 Receipt from Channel: receipts of issued stock; REFNO = the issue document"
+}

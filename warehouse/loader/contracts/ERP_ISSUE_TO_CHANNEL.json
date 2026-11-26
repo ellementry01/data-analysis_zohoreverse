@@ -1,0 +1,146 @@
+{
+  "source_name": "ERP_ISSUE_TO_CHANNEL",
+  "status": "verified",
+  "verified_against": "ERP_ISSUE_TO_CHANNEL__2026-04-01_2026-11-24__1df09b5c.xlsx",
+  "layout": "TABLE",
+  "sheet": {
+    "name": "Sheet1"
+  },
+  "other_sheets": "must_be_empty",
+  "header_row": 1,
+  "column_match": "exact_set",
+  "expected_width": 31,
+  "unnamed_columns": [],
+  "columns": [
+    {
+      "header": "DOCNUM",
+      "column": "docnum"
+    },
+    {
+      "header": "DOCOPENDATE",
+      "column": "docopendate"
+    },
+    {
+      "header": "ISSUETOCHANNEL",
+      "column": "issuetochannel"
+    },
+    {
+      "header": "ISSUEDFROMCHANNEL",
+      "column": "issuedfromchannel"
+    },
+    {
+      "header": "PRODNUM",
+      "column": "prodnum"
+    },
+    {
+      "header": "PRODNAME",
+      "column": "prodname"
+    },
+    {
+      "header": "PRODDESC",
+      "column": "proddesc"
+    },
+    {
+      "header": "STORENAME",
+      "column": "storename"
+    },
+    {
+      "header": "BINNUM",
+      "column": "binnum"
+    },
+    {
+      "header": "STOREQTY",
+      "column": "storeqty"
+    },
+    {
+      "header": "RATE",
+      "column": "rate"
+    },
+    {
+      "header": "AMOUNT",
+      "column": "amount"
+    },
+    {
+      "header": "CGSTAMOUNT",
+      "column": "cgstamount"
+    },
+    {
+      "header": "SGSTAMOUNT",
+      "column": "sgstamount"
+    },
+    {
+      "header": "IGSTAMOUNT",
+      "column": "igstamount"
+    },
+    {
+      "header": "TOTALTAX",
+      "column": "totaltax"
+    },
+    {
+      "header": "AMOUNTPLUSTAX",
+      "column": "amountplustax"
+    },
+    {
+      "header": "BIN Qty",
+      "column": "bin_qty"
+    },
+    {
+      "header": "BIN Due Qty",
+      "column": "bin_due_qty"
+    },
+    {
+      "header": "Scanner Name",
+      "column": "scanner_name"
+    },
+    {
+      "header": "RETUENQTY",
+      "column": "retuenqty"
+    },
+    {
+      "header": "NETQTY",
+      "column": "netqty"
+    },
+    {
+      "header": "INVQTY",
+      "column": "invqty"
+    },
+    {
+      "header": "RECEIPTQTY",
+      "column": "receiptqty"
+    },
+    {
+      "header": "DOCUMENTCREATEUSERNAME",
+      "column": "documentcreateusername"
+    },
+    {
+      "header": "DOCAPPROVEDUSERNAME",
+      "column": "docapprovedusername"
+    },
+    {
+      "header": "TRANSPORTERNAME",
+      "column": "transportername"
+    },
+    {
+      "header": "VEHICLENO",
+      "column": "vehicleno"
+    },
+    {
+      "header": "VEHICLEOUTTIME",
+      "column": "vehicleouttime"
+    },
+    {
+      "header": "GATEPASSNO",
+      "column": "gatepassno"
+    },
+    {
+      "header": "GATEPASSCREATEDBY",
+      "column": "gatepasscreatedby"
+    }
+  ],
+  "business_date": {
+    "header": "DOCOPENDATE",
+    "format": "excel_datetime"
+  },
+  "as_of_required": false,
+  "note": "Dynamic Report 220 Issue to Channel Report: stock sent from one channel to another"
+}
