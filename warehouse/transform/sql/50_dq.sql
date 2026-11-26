@@ -28,7 +28,7 @@ FROM (SELECT (SELECT count(*) FROM stg.retail_return WHERE return_date BETWEEN (
 INSERT INTO dq SELECT 'inventory_units_reconcile', 'core.fact_inventory_snapshot', 'ERROR', CASE WHEN abs(a - b) > 0.001 THEN 1 ELSE 0 END,
        format('ERP stock report units in period: staged %s, fact %s', a, b)
 FROM (SELECT coalesce((SELECT sum(on_hand_qty) FROM stg.inventory_snapshot WHERE source_name = 'ERP_INVENTORY_SNAPSHOT'
-                         AND snapshot_date BETWEEN (SELECT period_start FROM ctx) - 1 AND (SELECT period_end FROM ctx)), 0) a,
+                         AND snapshot_date BETWEEN (SELECT period_start FROM ctx) - 1 AND (SELECT period_end FROM ctx) + 1), 0) a,
              coalesce((SELECT sum(on_hand_qty) FROM core.fact_inventory_snapshot WHERE source_name = 'ERP_INVENTORY_SNAPSHOT'), 0) b) x;
 
 INSERT INTO dq SELECT 'shipment_rows_reconcile', 'core.fact_shipment', 'ERROR', abs(a - b), format('staged in-period deliveries %s, fact rows %s', a, b)
@@ -126,7 +126,7 @@ INSERT INTO dq SELECT 'outside_period_excluded', t, 'WARN', n, 'rows outside the
     UNION ALL SELECT 'stg.purchase_order', count(*) FILTER (WHERE po_date NOT BETWEEN (SELECT period_start FROM ctx) AND (SELECT period_end FROM ctx)) FROM stg.purchase_order
     UNION ALL SELECT 'stg.blinkit_sales', count(*) FILTER (WHERE order_date NOT BETWEEN (SELECT period_start FROM ctx) AND (SELECT period_end FROM ctx)) FROM stg.blinkit_sales
     UNION ALL SELECT 'stg.instamart_sales', count(*) FILTER (WHERE order_date NOT BETWEEN (SELECT period_start FROM ctx) AND (SELECT period_end FROM ctx)) FROM stg.instamart_sales
-    UNION ALL SELECT 'stg.inventory_snapshot', count(*) FILTER (WHERE snapshot_date NOT BETWEEN (SELECT period_start FROM ctx) - 1 AND (SELECT period_end FROM ctx)) FROM stg.inventory_snapshot) x;
+    UNION ALL SELECT 'stg.inventory_snapshot', count(*) FILTER (WHERE snapshot_date NOT BETWEEN (SELECT period_start FROM ctx) - 1 AND (SELECT period_end FROM ctx) + 1) FROM stg.inventory_snapshot) x;
 
 INSERT INTO dq SELECT 'unparseable_dates', t, 'WARN', n, 'non-empty date text that is not a valid date; row excluded' FROM (
     SELECT 'stg.retail_sales' t, count(*) FILTER (WHERE bill_date IS NULL AND bill_date_raw IS NOT NULL) n FROM stg.retail_sales
@@ -247,6 +247,32 @@ FROM core.fact_erp_document_movement f
 WHERE NOT EXISTS (SELECT 1 FROM ref.code_mapping c WHERE c.domain = 'ERP_DOCUMENT_COVERAGE' AND c.source_name = f.source_name AND c.source_value = f.document_type);
 
 -- ============================================================ write results
+-- 2.18 stock availability: the planning sheet must land whole; gaps in it are reported, never guessed silently.
+INSERT INTO dq SELECT 'planning_rows_reconcile', 'core.dim_product_planning', 'ERROR', abs(a - b),
+       format('staged reorder-sheet rows %s, core rows %s', a, b)
+FROM (SELECT (SELECT count(*) FROM stg.sku_planning_master) a, (SELECT count(*) FROM core.dim_product_planning) b) x;
+
+INSERT INTO dq SELECT 'planning_unknown_product', 'core.dim_product_planning', 'WARN', count(*),
+       'products in the newest reorder sheet that are not known SKUs: ' || coalesce(string_agg(DISTINCT f.source_sku_code, ', '), '-')
+FROM core.dim_product_planning f
+WHERE f.product_key = -1 AND f.as_of_date = (SELECT max(as_of_date) FROM core.dim_product_planning);
+
+INSERT INTO dq SELECT 'planning_missing_mlt_or_moq', 'core.dim_product_planning', 'WARN', count(*),
+       'continued products in the newest reorder sheet with no MLT (the default is used) or no MOQ (reorder not rounded): '
+       || coalesce(string_agg(p.sku_code, ', ' ORDER BY p.sku_code), '-')
+FROM core.dim_product_planning f JOIN core.dim_product p ON p.product_key = f.product_key
+WHERE f.as_of_date = (SELECT max(as_of_date) FROM core.dim_product_planning) AND p.lifecycle_status = 'CONTINUED'
+  AND (f.mlt_days IS NULL OR f.moq IS NULL);
+
+INSERT INTO dq SELECT 'continued_product_not_in_planning_sheet', 'core.dim_product_planning', 'WARN', count(*),
+       'continued trading products missing from the newest reorder sheet (no factory, MOQ or MLT): '
+       || coalesce(string_agg(p.sku_code, ', ' ORDER BY p.sku_code), '-')
+FROM core.dim_product p
+WHERE EXISTS (SELECT 1 FROM core.dim_product_planning)
+  AND p.lifecycle_status = 'CONTINUED' AND p.item_type = 'TRADING' AND NOT p.is_unknown_member
+  AND NOT EXISTS (SELECT 1 FROM core.dim_product_planning f WHERE f.product_key = p.product_key
+                  AND f.as_of_date = (SELECT max(as_of_date) FROM core.dim_product_planning));
+
 INSERT INTO meta.dq_check_result (transform_run_id, check_name, target_table, severity, outcome, failed_row_count, details)
 SELECT (SELECT run_id FROM ctx), check_name, target_table, severity, CASE WHEN n > 0 THEN 'FAIL' ELSE 'PASS' END,
        least(coalesce(n, 0), 2147483647), left(coalesce(details, ''), 4000)

@@ -66,8 +66,15 @@ def _read_xlsx(path: Path) -> dict[str, list[list[str | None]]]:
     # data_only=True: cached values, never formula text. read_only: streaming, low memory.
     wb = load_workbook(path, read_only=True, data_only=True)
     try:
-        return {ws.title: [[cell_to_text(v) for v in row] for row in ws.iter_rows(values_only=True)]
-                for ws in wb.worksheets}
+        out = {}
+        for ws in wb.worksheets:
+            # Expand's own .xlsx exports declare their size as A1:A1; in read-only mode openpyxl trusts that and returns one
+            # column. reset_dimensions makes it read every cell (files re-saved by Excel are unaffected).
+            ws.reset_dimensions()
+            rows = [[cell_to_text(v) for v in row] for row in ws.iter_rows(values_only=True)]
+            width = max((len(r) for r in rows), default=0)
+            out[ws.title] = [r + [None] * (width - len(r)) for r in rows]
+        return out
     finally:
         wb.close()
 

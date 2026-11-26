@@ -16,9 +16,12 @@ DELETE FROM core.fact_sales_line;
 DELETE FROM core.fact_stock_transfer_line;
 DELETE FROM core.fact_return_reason_line;
 DELETE FROM core.fact_erp_document_movement;
+DELETE FROM core.dim_product_planning;
 DELETE FROM core.fact_grn_line;
 DELETE FROM core.fact_partner_sellout;
 DELETE FROM core.fact_inventory_snapshot;
+DELETE FROM core.fact_stock_status;
+DELETE FROM core.fact_goods_in_transit;
 
 -- lookups: every mapping resolved to a dimension key once
 CREATE TEMP TABLE lk_loc ON COMMIT DROP AS
@@ -236,9 +239,28 @@ LEFT JOIN lk_loc l ON l.source_name = s.source_name AND l.source_value = s.locat
                   AND l.source_field = CASE s.source_name WHEN 'ERP_INVENTORY_SNAPSHOT' THEN 'location column header'
                                                           WHEN 'BLINKIT_INVENTORY' THEN 'Warehouse Facility Name' ELSE 'FacilityName' END
 LEFT JOIN core.dim_product p ON p.sku_code = s.sku_code
-WHERE s.snapshot_date BETWEEN (SELECT period_start FROM ctx) - 1 AND (SELECT period_end FROM ctx)   -- the day before = opening stock (BR-033)
+WHERE s.snapshot_date BETWEEN (SELECT period_start FROM ctx) - 1 AND (SELECT period_end FROM ctx) + 1   -- the day before = opening stock (BR-033)
   AND s.on_hand_qty IS NOT NULL
   AND (s.on_hand_qty <> 0 OR coalesce(s.in_transit_qty, 0) <> 0 OR coalesce(s.incoming_qty, 0) <> 0);
+
+-- --------------------------------------------------------------------- Expand stock status and goods in transit (2.20)
+-- Company-wide stock per product (Stock Listing) and issued stock not yet received (Goods InTransit), per export day.
+-- Same days as the stock snapshots: the day before the period (opening) to the morning after its end (BR-033, 2.20).
+INSERT INTO core.fact_stock_status (snapshot_date_key, product_key, source_sku_code, qty_in_hand, usable_qty, unusable_qty,
+    allocated_qty, available_to_allocate_qty, po_receivable_qty, average_rate, closing_value, batch_id, source_row_number)
+SELECT stg.date_key(s.snapshot_date), coalesce(p.product_key, -1), s.source_sku_code, s.qty_in_hand, s.usable_qty, s.unusable_qty,
+       s.allocated_qty, s.available_to_allocate_qty, s.po_receivable_qty, s.average_rate, s.closing_value, s.batch_id, s.source_row_number
+FROM stg.stock_status s LEFT JOIN core.dim_product p ON p.sku_code = s.sku_code
+WHERE s.snapshot_date BETWEEN (SELECT period_start FROM ctx) - 1 AND (SELECT period_end FROM ctx) + 1
+  AND (coalesce(s.qty_in_hand, 0) <> 0 OR coalesce(s.usable_qty, 0) <> 0 OR coalesce(s.unusable_qty, 0) <> 0
+       OR coalesce(s.allocated_qty, 0) <> 0 OR coalesce(s.po_receivable_qty, 0) <> 0);
+
+INSERT INTO core.fact_goods_in_transit (snapshot_date_key, document_number, document_date_key, destination_name, product_key,
+    source_sku_code, qty, value, batch_id, source_row_number)
+SELECT stg.date_key(g.snapshot_date), g.document_number, stg.date_key(g.document_date), g.destination_name, coalesce(p.product_key, -1),
+       coalesce(g.source_sku_code, '#NO_SKU'), g.qty, g.value, g.batch_id, g.source_row_number
+FROM stg.goods_in_transit g LEFT JOIN core.dim_product p ON p.sku_code = g.sku_code
+WHERE g.snapshot_date BETWEEN (SELECT period_start FROM ctx) - 1 AND (SELECT period_end FROM ctx) + 1 AND coalesce(g.qty, 0) <> 0;
 
 -- --------------------------------------------------------------------- shipments (WMS dispatch, BR-017)
 -- One row per outbound delivery. Channel from Site Location (ref.channel_alias), falling back to the channel of the
@@ -412,3 +434,13 @@ LEFT JOIN ref.code_mapping cm ON cm.domain = 'ERP_DOCUMENT_COVERAGE' AND cm.sour
 WHERE s.quantity <> 0
   AND s.batch_id = (SELECT max(x.batch_id) FROM stg.erp_doc_stock_movement x
                     WHERE x.period_from >= (SELECT period_start FROM ctx) AND x.period_to <= (SELECT period_end FROM ctx));
+
+-- --------------------------------------------------------------------- 2.18 planning fields per product (team reorder sheet)
+INSERT INTO core.dim_product_planning (as_of_date, product_key, source_sku_code, list_group, is_top_40, grade, on_amazon_now,
+    on_instamart, launch_date, replacement_sku_code, factory_name, moq, mlt_days, mlt_as_written, sheet_po_pending_qty,
+    sheet_po_delivery_date, sheet_warehouse_stock, batch_id, source_row_number)
+SELECT s.as_of_date, coalesce(p.product_key, -1), s.source_sku_code, s.list_group, s.is_top_40, s.grade, s.on_amazon_now,
+       s.on_instamart, s.launch_date, s.replacement_sku_code, s.factory_name, s.moq, s.mlt_days, s.mlt_as_written,
+       s.sheet_po_pending_qty, s.sheet_po_delivery_date, s.sheet_warehouse_stock, s.batch_id, s.source_row_number
+FROM stg.sku_planning_master s
+LEFT JOIN core.dim_product p ON p.sku_code = s.sku_code;

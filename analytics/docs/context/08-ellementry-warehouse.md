@@ -72,6 +72,24 @@
 | 2.15 | 230 | Store status sheet: 12 franchise accounts and Shoppers Stop (SIS) are sale-or-return partners with partner stock locations (BR-035); own stores' running / closed status |
 | 2.17 | 250 | Warehouse review (12 Nov 2026): Amazon seller-fulfilled returns in `fact_return_reason_line` (channel Amazon self-ship; 521 of 2,078 units not delivered); ERP Document Wise Stock Movement in `core.fact_erp_document_movement` and `mart.v_unexplained_stock_by_document` (86,832 units net gap per product, 59,450 explained by scrap / adjustment / sub-contractor / supplier-return documents, 27,382 remain); `v_partner_stock_monthly.min_opening_qty` and `closing_qty_at_least` (Instamart at least 4,770 units on 15 Sep 2026); Titan, Culver Max, Expo Digital and Natures Basket classified as B2B (unclassified Rs 5.89 Cr -> Rs 2.17 Cr); gaps G-001, G-021, G-027 closed |
 | 2.16 | 240 | Agent runner (Phase 7): rules STK-A01 stock-out with demand, STK-A02 low cover, OPS-A02 PO overdue in `insight.alert_rule`; `insight.alert_event` gains severity, identity_key (one open event per condition), document_ref, details, last_seen; thresholds in `meta.pipeline_setting`; views `mart.v_agent_alerts`, `v_agent_rules`, `v_agent_runs` |
+| 2.18 | 260 | Stock availability (60-day rule), superseded by 2.19; reorder planning sheet loader and `core.dim_product_planning` kept |
+| 2.19 | 270 | Reorder check: `mart.v_reorder_sales_monthly`, `v_reorder_inputs`, `v_reorder_data_quality` (Bagru only; page `/w/34/reorder`) |
+| 2.20 | 280 | Daily Expand export sources: Stock Listing (`core.fact_stock_status`, `mart.v_stock_status_latest`; reorder blocked qty = unusable + allocated, company-wide), Goods InTransit (`core.fact_goods_in_transit`, `mart.v_goods_in_transit`, shown only), Pending PO in Expand's layout (`ERP_PENDING_PO`, feeds open POs); Purchase GRN, Issue to / Receipt from Channel and Product Master List loaded raw only. Period end = `yesterday` (snapshots of the next morning kept) |
+
+## Daily Expand export (schema 2.20, 25-26 Nov 2026)
+The Windows task "Expand daily export" (07:07, `expand-data-sync/local/run_daily.ps1`) downloads 11 reports a day (12 on Mondays), files
+them with `loader.inbox_sync`, backs up, loads, rebuilds and reconciles. `prototype_period_end` is `yesterday`, so every dashboard runs
+to the day before the build; stock snapshots dated the morning after are kept (they are that day's closing stock).
+- Loaded and used: Inventory Position, Retail / Domestic Sales and Returns, Pending PO (`ERP_PENDING_PO`: no Document Remark in
+  Expand's layout, so the type comes from earlier exports of the PO, else the supplier's POs, else PURCHASE), Stock Listing (company-wide,
+  not per location), Goods InTransit (destination from Issue to Channel).
+- Loaded raw, not used yet: Purchase GRN (278), Issue to Channel (220), Receipt from Channel (402), Product Master List (18).
+  Issue to Channel equals the old stock-transfer OUT file exactly (622 of 622 documents, 3,706 of 3,706 lines, 1 Apr - 15 Sep 2026).
+  Receipt from Channel repeats each line once per scan; the largest NETQTY per document x SKU matches the old transfer IN file on
+  3,032 of 3,034 lines. Switching the stock ledger to them is the next round; until then transfers stop at 15 Sep 2026 and the stock
+  check (`stock_movement_unexplained`) grows.
+- Product Master List has one row per SKU and price version (152,515 rows, 5,925 SKUs); which row is current is not known (the
+  hand-made 13 Oct file matches no simple rule), so product attributes still come from the 13 Oct `ERP_ITEM_MASTER` file.
 
 ## Business rules that matter for every number
 - **Money excludes GST** (BR-001/002/003). **Net sales = invoices − returns** (BR-004).

@@ -441,3 +441,120 @@ JOIN core.dim_channel c ON c.channel_key = f.channel_key
 JOIN core.dim_product p ON p.product_key = f.product_key
 LEFT JOIN ref.code_mapping gr ON gr.domain = 'RETURN_REASON_GROUP' AND gr.source_name = f.source_name AND gr.source_value = f.reason_code
 LEFT JOIN ref.code_mapping lb ON lb.domain = 'RETURN_REASON_LABEL' AND lb.source_name = f.source_name AND lb.source_value = f.reason_code;
+
+-- 2.19 Reorder (owner, 18 Nov 2026), replaces the 2.18 60-day rule. The warehouse supplies plain facts; the forecast, ideal stock,
+-- reorder point and order quantity are worked out by the app (backend/app/services/reorder.py) from the settings the owner edits
+-- on the dashboard. Scope: the Bagru warehouse only. Sales counted = all retail sales, net of returns, every channel except
+-- reorder.excluded_channels (B2B orders to a business, exports via the parent company, unknown channel, Blinkit credit notes).
+-- Franchise, shop-in-shop and own-store sales are counted because that stock also leaves through the warehouse.
+-- dependants first: data_quality reads inputs, inputs reads sales_monthly (a re-run failed in the old order)
+-- 2.20 Expand stock status: company-wide stock per product on the newest export day (Stock Listing, all channels).
+CREATE OR REPLACE VIEW mart.v_stock_status_latest AS
+WITH last_day AS (SELECT max(snapshot_date_key) AS k FROM core.fact_stock_status)
+SELECT p.sku_code, p.product_name, p.item_type, p.category, d.calendar_date AS as_of_date,
+       f.qty_in_hand, f.usable_qty, f.unusable_qty, f.allocated_qty, f.available_to_allocate_qty,
+       coalesce(f.unusable_qty, 0) + coalesce(f.allocated_qty, 0) AS blocked_qty, f.po_receivable_qty, f.average_rate, f.closing_value
+FROM core.fact_stock_status f
+JOIN last_day ON f.snapshot_date_key = last_day.k
+JOIN core.dim_date d ON d.date_key = f.snapshot_date_key
+JOIN core.dim_product p ON p.product_key = f.product_key;
+
+-- 2.20 Expand goods in transit: issued stock not yet received, on the newest export day. Shown, never added to Bagru stock.
+CREATE OR REPLACE VIEW mart.v_goods_in_transit AS
+WITH last_day AS (SELECT max(snapshot_date_key) AS k FROM core.fact_goods_in_transit)
+SELECT d.calendar_date AS as_of_date, f.document_number, dd.calendar_date AS document_date,
+       d.calendar_date - dd.calendar_date AS days_in_transit, coalesce(f.destination_name, '(not in Issue to Channel)') AS destination_name,
+       p.sku_code, p.product_name, f.source_sku_code, f.qty, f.value
+FROM core.fact_goods_in_transit f
+JOIN last_day ON f.snapshot_date_key = last_day.k
+JOIN core.dim_date d ON d.date_key = f.snapshot_date_key
+LEFT JOIN core.dim_date dd ON dd.date_key = f.document_date_key
+JOIN core.dim_product p ON p.product_key = f.product_key;
+
+DROP VIEW IF EXISTS mart.v_stock_availability;
+DROP VIEW IF EXISTS mart.v_reorder_data_quality;
+DROP VIEW IF EXISTS mart.v_reorder_inputs;
+DROP VIEW IF EXISTS mart.v_reorder_sales_monthly;
+
+-- Units per product and calendar month (net = sold - returned), up to the last loaded day. is_complete_month is FALSE for the
+-- month the data stops in.
+CREATE VIEW mart.v_reorder_sales_monthly AS
+WITH st AS (
+    SELECT string_to_array(replace(max(setting_value) FILTER (WHERE setting_key = 'reorder.excluded_channels'), ' ', ''), ',') AS excluded
+    FROM meta.pipeline_setting),
+period AS (SELECT period_end FROM meta.transform_run WHERE status = 'SUCCEEDED' ORDER BY transform_run_id DESC LIMIT 1)
+SELECT s.sku_code::VARCHAR(40), s.month_start_date,
+       sum(s.units_sold) AS units_sold, sum(s.units_returned) AS units_returned,
+       sum(s.units_sold - s.units_returned) AS net_units,
+       ((s.month_start_date + INTERVAL '1 month')::DATE - 1 <= (SELECT period_end FROM period)) AS is_complete_month,
+       (SELECT period_end FROM period) AS data_through
+FROM mart.v_net_sales_daily s CROSS JOIN st
+WHERE s.item_type = 'TRADING' AND NOT (s.channel_code::TEXT = ANY (st.excluded))
+  AND s.sku_code IS NOT NULL
+GROUP BY s.sku_code, s.month_start_date;
+
+-- One row per product the reorder check looks at (every product the team's reorder sheet lists, plus every CONTINUED trading
+-- product), with the stock components and planning fields. can_be_ordered is FALSE for discontinued and hold products: they stay
+-- in the data-quality list but never get an order quantity.
+CREATE VIEW mart.v_reorder_inputs AS
+WITH st AS (SELECT max(setting_value) FILTER (WHERE setting_key = 'goods_receipt_location') AS warehouse FROM meta.pipeline_setting),
+period AS (SELECT period_end FROM meta.transform_run WHERE status = 'SUCCEEDED' ORDER BY transform_run_id DESC LIMIT 1),
+sheet AS (SELECT max(as_of_date) AS as_of_date FROM core.dim_product_planning WHERE product_key <> -1),
+plan AS (SELECT DISTINCT ON (f.product_key) f.* FROM core.dim_product_planning f JOIN sheet s USING (as_of_date)
+         WHERE f.product_key <> -1 ORDER BY f.product_key, f.batch_id DESC),
+stock AS (
+    SELECT sku_code, sum(on_hand_qty) AS warehouse_qty, max(as_of_date) AS as_of_date
+    FROM mart.v_stock_position_latest WHERE location_code = (SELECT warehouse FROM st) GROUP BY sku_code),
+po AS (
+    SELECT sku_code, sum(pending_qty) AS open_po_qty, sum(pending_qty) FILTER (WHERE due_status LIKE 'Overdue%') AS overdue_po_qty,
+           count(DISTINCT po_number) AS open_po_count, min(due_date) AS next_po_due_date, max(as_of_date) AS po_as_of
+    FROM mart.v_open_purchase_orders GROUP BY sku_code),
+first_sale AS (SELECT sku_code, min(month_start_date) AS first_sale_month FROM mart.v_reorder_sales_monthly WHERE net_units > 0 GROUP BY sku_code),
+last_year AS (
+    SELECT sku_code, sum(units_sold) AS units_12m FROM mart.v_reorder_sales_monthly
+    WHERE month_start_date > (SELECT period_end FROM period) - INTERVAL '12 months' GROUP BY sku_code)
+SELECT p.sku_code::VARCHAR(40), p.product_name, p.category, p.sub_category, p.material, p.lifecycle_status,
+       pl.factory_name, pl.grade AS grade_in_sheet,
+       CASE upper(trim(pl.grade)) WHEN 'A' THEN 'A' WHEN 'AA' THEN 'A' WHEN 'B' THEN 'B' WHEN 'C' THEN 'C' WHEN 'CC' THEN 'C' END AS grade,
+       pl.list_group, (lower(coalesce(pl.list_group, '')) = 'hold') AS is_on_hold,
+       (p.lifecycle_status = 'CONTINUED' AND lower(coalesce(pl.list_group, '')) <> 'hold') AS can_be_ordered,
+       pl.moq, pl.mlt_days, pl.launch_date, fs.first_sale_month, p.current_cost AS unit_cost,
+       coalesce(sk.warehouse_qty, 0) AS warehouse_qty,
+       0::NUMERIC AS store_qty,          -- the owner counts the warehouse only (18 Nov 2026)
+       0::NUMERIC AS stock_under_grn_qty,-- no source loaded as a number yet: see the plan, decision D3
+       coalesce(bl.blocked_qty, 0) AS blocked_qty,  -- D4 (owner, 25 Nov 2026): unusable + allocated, company-wide (Stock Listing)
+       coalesce(po.open_po_qty, 0) AS open_po_qty, coalesce(po.overdue_po_qty, 0) AS overdue_po_qty,
+       coalesce(po.open_po_count, 0) AS open_po_count, po.next_po_due_date,
+       coalesce(ly.units_12m, 0) AS units_sold_12m,
+       sk.as_of_date AS stock_as_of, (SELECT period_end FROM period) AS data_through, (SELECT as_of_date FROM sheet) AS planning_sheet_date
+FROM core.dim_product p
+LEFT JOIN plan pl ON pl.product_key = p.product_key
+LEFT JOIN stock sk ON sk.sku_code = p.sku_code
+LEFT JOIN po ON po.sku_code = p.sku_code
+LEFT JOIN mart.v_stock_status_latest bl ON bl.sku_code = p.sku_code
+LEFT JOIN first_sale fs ON fs.sku_code = p.sku_code
+LEFT JOIN last_year ly ON ly.sku_code = p.sku_code
+WHERE p.item_type = 'TRADING' AND NOT p.is_unknown_member
+  AND (p.lifecycle_status = 'CONTINUED' OR pl.product_key IS NOT NULL);
+
+-- What the owner wants fixed or looked at before trusting the numbers.
+CREATE VIEW mart.v_reorder_data_quality AS
+SELECT i.sku_code, i.product_name, i.lifecycle_status, i.grade_in_sheet, i.moq, i.mlt_days, i.factory_name,
+       x.issue, x.detail
+FROM mart.v_reorder_inputs i
+CROSS JOIN LATERAL (VALUES
+  (CASE WHEN i.can_be_ordered AND i.grade IS NULL THEN 'Missing or unknown grade' END,
+     CASE WHEN i.grade_in_sheet IS NULL THEN 'No grade in the sheet' ELSE 'Grade "' || i.grade_in_sheet || '" is not A, B or C' END),
+  (CASE WHEN i.can_be_ordered AND i.moq IS NULL THEN 'Missing MOQ' END, 'No MOQ in the reorder sheet'),
+  (CASE WHEN i.can_be_ordered AND i.moq IS NOT NULL AND i.moq <= 0 THEN 'MOQ is 0' END, 'MOQ in the reorder sheet is ' || i.moq::TEXT),
+  (CASE WHEN i.can_be_ordered AND i.mlt_days IS NULL THEN 'Missing MLT' END, 'No MLT in the reorder sheet'),
+  (CASE WHEN i.can_be_ordered AND i.units_sold_12m <= 0 THEN 'No sales in 12 months' END, 'No retail units sold in the last 12 months'),
+  (CASE WHEN i.can_be_ordered AND i.unit_cost IS NULL THEN 'Missing cost' END, 'No unit cost: order value cannot be worked out'),
+  (CASE WHEN NOT i.can_be_ordered THEN 'Excluded from ordering' END,
+     CASE WHEN i.is_on_hold THEN 'On hold in the reorder sheet' ELSE 'Product is ' || lower(i.lifecycle_status) END)
+) AS x(issue, detail)
+WHERE x.issue IS NOT NULL
+UNION ALL
+SELECT o.sku_code, o.product_name, o.lifecycle_status, NULL, NULL, NULL, o.supplier,
+       'Open PO past its due date', 'PO ' || o.po_number || ': ' || o.pending_qty::TEXT || ' units, ' || o.days_overdue::TEXT || ' days overdue'
+FROM mart.v_open_purchase_orders o WHERE o.due_status LIKE 'Overdue%';

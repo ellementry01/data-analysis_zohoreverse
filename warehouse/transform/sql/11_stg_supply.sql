@@ -38,11 +38,30 @@ FROM src s WHERE s.batch_id = s.latest_batch;
 -- document_type is the export's Document Remark as stated; it decides nothing until BR-031 is confirmed.
 DROP TABLE IF EXISTS stg.purchase_order;
 CREATE TABLE stg.purchase_order AS
-WITH b AS (SELECT batch_id, as_of_date FROM meta.load_batch WHERE source_name = 'ERP_PURCHASE_ORDER' AND status = 'LOADED'),
+-- 2.20: the daily export's Pending PO in Expand's own layout (ERP_PENDING_PO) is read next to the hand-edited files
+-- (ERP_PURCHASE_ORDER); per PO number the newest export wins, whichever layout it came in. The raw layout has no Document
+-- Remark: the type is then the one earlier exports gave the same PO, else the one all the supplier's POs have, else PURCHASE
+-- (BR-031's fallback; on 25 Nov 2026 every supplier's POs had a single type).
+WITH b AS (SELECT batch_id, as_of_date FROM meta.load_batch WHERE source_name IN ('ERP_PURCHASE_ORDER', 'ERP_PENDING_PO') AND status = 'LOADED'),
+u AS (
+    SELECT x.batch_id, x.source_row_number, x.po_no, x.sku_no, x.po_open_date, x.po_due_date, x.contactname, x.prodtypename,
+           x.category, x.sub_category, x.product_description, x.uom, x.order_qty, x.grn_qty, x.returned_qty, x.po_pending_qty,
+           x.purchase_price, x.purchase_amount, x.returned_value, x.status, x.currencycode, x.grnnum, x.grndocopendate, x.document_remark
+    FROM raw.erp_purchase_order x
+    UNION ALL
+    SELECT y.batch_id, y.source_row_number, y.docnum, y.prodnum, y.docopendate, y.docduedate, y.contactname, y.prodtypename,
+           y.category, y.sub_category, coalesce(nullif(btrim(y.proddesc), ''), y.products_name), y.uom, y.orderqty, y.grnqty, y.returned_qty,
+           y.pending, y.purchaseprice, y.purchase_amount, y.returned_value, y.status, y.currencycode, y.grnnum, y.grndocopendate, NULL
+    FROM raw.erp_pending_po y),
 r AS (
-    SELECT x.*, b.as_of_date,
-           first_value(x.batch_id) OVER (PARTITION BY btrim(x.po_no) ORDER BY b.as_of_date DESC, x.batch_id DESC) AS current_batch
-    FROM raw.erp_purchase_order x JOIN b ON b.batch_id = x.batch_id)
+    SELECT u.*, b.as_of_date,
+           first_value(u.batch_id) OVER (PARTITION BY btrim(u.po_no) ORDER BY b.as_of_date DESC, u.batch_id DESC) AS current_batch
+    FROM u JOIN b ON b.batch_id = u.batch_id),
+remark AS (SELECT u.*, CASE upper(btrim(u.document_remark)) WHEN 'PURCHASE' THEN 'PURCHASE' WHEN 'RETURN' THEN 'RETURN' END AS dtype FROM u),
+po_type AS (SELECT btrim(po_no) AS po_number, min(dtype) AS dtype FROM remark WHERE dtype IS NOT NULL
+            GROUP BY 1 HAVING count(DISTINCT dtype) = 1),
+supplier_type AS (SELECT btrim(contactname) AS contact_name, min(dtype) AS dtype FROM remark WHERE dtype IS NOT NULL
+                  GROUP BY 1 HAVING count(DISTINCT dtype) = 1)
 SELECT r.batch_id, r.source_row_number, r.as_of_date,
        btrim(r.po_no) AS po_number, r.sku_no AS source_sku_code, stg.sku(r.sku_no) AS sku_code,
        row_number() OVER (PARTITION BY btrim(r.po_no), stg.sku(r.sku_no) ORDER BY r.source_row_number) AS line_occurrence,
@@ -56,10 +75,16 @@ SELECT r.batch_id, r.source_row_number, r.as_of_date,
        btrim(r.status) AS po_status_raw, nullif(btrim(r.currencycode), '') AS currency_code,
        nullif(btrim(r.grnnum), '') AS grn_number, stg.ts(r.grndocopendate)::DATE AS grn_date,
        r.po_open_date AS po_date_raw,
-       CASE upper(btrim(r.document_remark)) WHEN 'PURCHASE' THEN 'PURCHASE' WHEN 'RETURN' THEN 'RETURN' ELSE 'UNKNOWN' END
-           AS document_type,
+       CASE WHEN r.document_remark IS NOT NULL THEN
+                 CASE upper(btrim(r.document_remark)) WHEN 'PURCHASE' THEN 'PURCHASE' WHEN 'RETURN' THEN 'RETURN' ELSE 'UNKNOWN' END
+            ELSE coalesce(pt.dtype, st.dtype, 'PURCHASE') END AS document_type,
+       CASE WHEN r.document_remark IS NOT NULL THEN 'PO_REMARK' WHEN pt.dtype IS NOT NULL THEN 'EARLIER_EXPORT'
+            WHEN st.dtype IS NOT NULL THEN 'SUPPLIER_POS' ELSE 'DEFAULT_PURCHASE' END AS document_type_basis,
        r.document_remark AS document_remark_raw
-FROM r WHERE r.batch_id = r.current_batch;
+FROM r
+LEFT JOIN po_type pt ON pt.po_number = btrim(r.po_no)
+LEFT JOIN supplier_type st ON st.contact_name = btrim(r.contactname)
+WHERE r.batch_id = r.current_batch;
 
 DROP TABLE IF EXISTS stg.blinkit_sales;
 CREATE TABLE stg.blinkit_sales AS
@@ -153,3 +178,54 @@ SELECT batch_id, source_row_number, btrim(period_from)::DATE AS period_from, btr
        btrim(product_no) AS source_sku_code, stg.sku(product_no) AS sku_code, btrim(document_type) AS document_type,
        stg.num(quantity) AS quantity, stg.num(value) AS value_amount
 FROM src WHERE batch_id = latest_batch AND upper(btrim(document_type)) NOT IN ('OPENING', 'CLOSING');
+
+-- Team reorder sheet (2.18, SKU_PLANNING_MASTER): planning fields per product for the sheet date (--as-of). The newest
+-- load of a sheet date wins. MOQ 0 or empty = none; MLT that is not a whole number of days (e.g. 'NOT') = none.
+DROP TABLE IF EXISTS stg.sku_planning_master;
+CREATE TABLE stg.sku_planning_master AS
+WITH src AS (
+    SELECT r.*, b.as_of_date, max(r.batch_id) OVER (PARTITION BY b.as_of_date) AS latest_batch
+    FROM raw.sku_planning_master r JOIN meta.load_batch b ON b.batch_id = r.batch_id AND b.status = 'LOADED')
+SELECT batch_id, source_row_number, as_of_date, btrim(sku) AS source_sku_code, stg.sku(sku) AS sku_code,
+       nullif(btrim(list_group), '') AS list_group, nullif(btrim(top_40), '') IS NOT NULL AS is_top_40,
+       upper(nullif(btrim(grade), '')) AS grade,
+       coalesce(lower(btrim(amazon_now)) = 'yes', FALSE) AS on_amazon_now, coalesce(lower(btrim(instamart)) = 'yes', FALSE) AS on_instamart,
+       stg.any_date(launch_date) AS launch_date, stg.sku(replacement_sku) AS replacement_sku_code,
+       nullif(btrim(factory), '') AS factory_name,
+       CASE WHEN stg.num(moq) > 0 THEN round(stg.num(moq))::INTEGER END AS moq,
+       CASE WHEN btrim(mlt_days) ~ '^[0-9]+(\.0+)?$' AND stg.num(mlt_days) > 0 THEN stg.num(mlt_days)::INTEGER END AS mlt_days,
+       nullif(btrim(mlt_days), '') AS mlt_as_written,
+       stg.num(po_pending) AS sheet_po_pending_qty, stg.any_date(po_delivery_date) AS sheet_po_delivery_date,
+       stg.num(warehouse_stock) AS sheet_warehouse_stock
+FROM src WHERE batch_id = latest_batch AND stg.sku(sku) IS NOT NULL;
+
+-- Expand Stock Listing Details (2.20): company-wide stock per product; per as-of date the latest batch wins.
+DROP TABLE IF EXISTS stg.stock_status;
+CREATE TABLE stg.stock_status AS
+WITH b AS (SELECT DISTINCT ON (as_of_date) batch_id, as_of_date FROM meta.load_batch
+           WHERE source_name = 'ERP_STOCK_LISTING' AND status = 'LOADED' ORDER BY as_of_date, batch_id DESC)
+SELECT DISTINCT ON (b.as_of_date, stg.sku(r.product_num))
+       r.batch_id, r.source_row_number, b.as_of_date AS snapshot_date, btrim(r.product_num) AS source_sku_code, stg.sku(r.product_num) AS sku_code,
+       stg.num(r.qtyinhand) AS qty_in_hand, stg.num(r.usable_stock) AS usable_qty, stg.num(r.unusable_stock) AS unusable_qty,
+       stg.num(r.allocated_stock) AS allocated_qty, stg.num(r.stock_available_to_allocate) AS available_to_allocate_qty,
+       stg.num(r.totalporeceivable) AS po_receivable_qty, stg.num(r.avgrate) AS average_rate, stg.num(r.closevalue) AS closing_value
+FROM raw.erp_stock_listing r JOIN b ON b.batch_id = r.batch_id
+WHERE nullif(btrim(r.product_num), '') IS NOT NULL
+ORDER BY b.as_of_date, stg.sku(r.product_num), r.source_row_number;
+
+-- Expand Goods InTransit (2.20): per as-of date the latest batch wins. Where the stock is going, and since when, comes from
+-- the newest loaded Issue to Channel row of the same document (the report itself has neither).
+DROP TABLE IF EXISTS stg.goods_in_transit;
+CREATE TABLE stg.goods_in_transit AS
+WITH b AS (SELECT DISTINCT ON (as_of_date) batch_id, as_of_date FROM meta.load_batch
+           WHERE source_name = 'ERP_GOODS_IN_TRANSIT' AND status = 'LOADED' ORDER BY as_of_date, batch_id DESC),
+issue AS (SELECT DISTINCT ON (btrim(i.docnum)) btrim(i.docnum) AS document_number, nullif(btrim(i.issuetochannel), '') AS destination_name,
+                 stg.ts(i.docopendate)::DATE AS document_date
+          FROM raw.erp_issue_to_channel i JOIN meta.load_batch lb ON lb.batch_id = i.batch_id AND lb.status = 'LOADED'
+          ORDER BY btrim(i.docnum), i.batch_id DESC, i.source_row_number)
+SELECT r.batch_id, r.source_row_number, b.as_of_date AS snapshot_date, btrim(r.docnum) AS document_number,
+       btrim(r.prodnum) AS source_sku_code, stg.sku(r.prodnum) AS sku_code, r.prodname AS product_name,
+       stg.num(r.productqty) AS qty, stg.num(r.productvalues) AS value, i.destination_name, i.document_date
+FROM raw.erp_goods_in_transit r JOIN b ON b.batch_id = r.batch_id
+LEFT JOIN issue i ON i.document_number = btrim(r.docnum)
+WHERE nullif(btrim(r.docnum), '') IS NOT NULL;

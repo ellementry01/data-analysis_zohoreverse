@@ -2,6 +2,7 @@
 Transform tests. Need DW_TRANSFORM_DB: a disposable database built with build_db.sh, seeded, with
 the sample files loaded (see README). Each test leaves the database as a successful build.
 """
+import datetime as dt
 import os, shutil, subprocess, sys
 from pathlib import Path
 import psycopg
@@ -109,16 +110,23 @@ def test_ledger_rules():
 
 
 def test_nothing_after_cut_off():
-    end = q("SELECT setting_value FROM meta.pipeline_setting WHERE setting_key = 'prototype_period_end'")[0][0].replace("-", "")
+    # the period the last build used (the setting may say 'yesterday'); stock days may be the morning after it (2.20)
+    end, = q("SELECT period_end FROM meta.transform_run WHERE status = 'SUCCEEDED' ORDER BY transform_run_id DESC LIMIT 1")[0]
+    key = lambda d: int(d.strftime("%Y%m%d"))
     for t, col in [("fact_sales_line", "bill_date_key"), ("fact_return_line", "return_date_key"), ("fact_stock_transfer_line", "document_date_key"),
-                   ("fact_partner_sellout", "order_date_key"), ("fact_inventory_snapshot", "snapshot_date_key"), ("fact_purchase_order_line", "po_date_key")]:
-        assert q(f"SELECT count(*) FROM core.{t} WHERE {col} > %s", int(end))[0][0] == 0, t
+                   ("fact_partner_sellout", "order_date_key"), ("fact_purchase_order_line", "po_date_key")]:
+        assert q(f"SELECT count(*) FROM core.{t} WHERE {col} > %s", key(end))[0][0] == 0, t
+    for t in ("fact_inventory_snapshot", "fact_stock_status", "fact_goods_in_transit"):
+        assert q(f"SELECT count(*) FROM core.{t} WHERE snapshot_date_key > %s", key(end + dt.timedelta(days=1)))[0][0] == 0, t
 
 
 def test_every_dq_error_check_passed_and_coverage_written():
     assert q("SELECT count(*) FROM mart.v_data_quality_latest WHERE severity = 'ERROR' AND outcome = 'FAIL'")[0][0] == 0
     assert q("SELECT count(*) FROM mart.v_data_quality_latest WHERE severity = 'ERROR'")[0][0] >= 6
-    assert q("SELECT count(DISTINCT period_month) FROM meta.process_coverage")[0][0] == 18      # Apr 2025 .. Sep 2026
+    months = q("SELECT (extract(year FROM age(date_trunc('month', period_end), date_trunc('month', period_start))) * 12 "
+               "+ extract(month FROM age(date_trunc('month', period_end), date_trunc('month', period_start))) + 1)::INT "
+               "FROM meta.transform_run WHERE status = 'SUCCEEDED' ORDER BY transform_run_id DESC LIMIT 1")[0][0]
+    assert q("SELECT count(DISTINCT period_month) FROM meta.process_coverage")[0][0] == months   # every month of the built period
 
 
 # ------------------------------------------------------------------ purchase orders (schema 2.3)
@@ -211,8 +219,8 @@ def test_shipments_reconcile_to_the_dispatch_export():
     if not _has_dispatch():
         pytest.skip("no WMS dispatch file loaded")
     staged = q("SELECT count(*) FROM stg.wms_dispatch WHERE order_date BETWEEN %s::DATE AND %s::DATE",
-               *[q("SELECT setting_value FROM meta.pipeline_setting WHERE setting_key = %s", k)[0][0]
-                 for k in ("prototype_period_start", "prototype_period_end")])[0][0]
+               *q("SELECT period_start, period_end FROM meta.transform_run WHERE status = 'SUCCEEDED' "
+                  "ORDER BY transform_run_id DESC LIMIT 1")[0])[0][0]
     assert q("SELECT count(*) FROM core.fact_shipment")[0][0] == staged > 0
     assert q("SELECT count(*) FROM mart.v_fulfilment")[0][0] == staged                       # no row lost in the joins
     rto = q("SELECT count(*) FROM stg.wms_dispatch WHERE status_raw IN ('RTO Delivered', 'isRTOInitiated')")[0][0]

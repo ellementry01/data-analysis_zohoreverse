@@ -75,6 +75,13 @@ def test_movement_report_becomes_one_row_per_product_and_document(tmp_path):
     assert st["products"] == 2 and st["lines"] == 4
 
 
+def test_movement_report_title_with_dashes_as_in_the_indian_locale(tmp_path):
+    f = _report(tmp_path / "d.xlsx", [["SWETA1 - Mug", 1, 10, None, None, None, None, 1, 10]],
+                title="For The Period From 01-04-2025 To 25-11-2026")
+    rows, _ = dsm.normalise(f)
+    assert rows[0][5:] == ["2025-04-01", "2026-11-25"]
+
+
 def test_movement_report_is_refused_when_a_row_does_not_add_up_or_has_no_period(tmp_path):
     with pytest.raises(dsm.LayoutError, match="CLOSING = 99"):
         dsm.normalise(_report(tmp_path / "a.xlsx", [["SWETA1 - Mug", 5, 500, -2, -200, 10, 1000, 99, 0]]))

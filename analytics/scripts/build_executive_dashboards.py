@@ -1,8 +1,11 @@
 """
 Builds the executive dashboards of the prototype in a workspace connected to the Ellementry warehouse, through the
-public API (the same calls the UI makes). Re-runnable: dashboards with these names are replaced.
+public API (the same calls the UI makes). Re-runnable: dashboards with these names are replaced (new ids).
 
-    python scripts/build_executive_dashboards.py [--base http://localhost:8000] [--workspace 34]
+    python scripts/build_executive_dashboards.py [--base http://localhost:8000] [--workspace 34] [--only NAME ...]
+
+Use --only to add or rebuild single dashboards: Stock (195) and Fulfilment (196) are shown to management and must keep
+their ids, so never rebuild them; update their widgets in place with update_dashboard_widgets.py.
 
 Needs, in that workspace: the warehouse datasets (net_sales_daily, sales_orders_daily, returns_daily, returns_to_sale,
 stock_position_latest, fulfilment, open_purchase_orders, purchase_order_lines, transfer_in_transit), their calculated label
@@ -54,8 +57,6 @@ RENAMED_FROM = {
 # BR-031 confirmed (warehouse 2.10): the warehouse already leaves return-inward lines out; the filter is a safety net
 PURCHASE_PO = {"field": "open_purchase_orders.document_type", "op": "eq", "value": "PURCHASE"}
 PURCHASE_LT = {"field": "supplier_lead_time.document_type", "op": "eq", "value": "PURCHASE"}
-
-
 def kpi(title, metric, x, y, w=2, compare="previous_year", filters=None):
     spec = {"measures": [{"metric": metric}], "filters": filters or []}
     if compare:
@@ -397,7 +398,11 @@ def _headers() -> dict:
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--base", default="http://localhost:8000"); ap.add_argument("--workspace", type=int, default=34)
+    ap.add_argument("--only", nargs="+", metavar="NAME", help="build only these dashboards (the others keep their ids)")
     a = ap.parse_args()
+    unknown = [n for n in a.only or [] if n not in DASHBOARD_META]
+    if unknown:
+        print(f"unknown dashboard(s): {unknown}"); return 2
     base = f"{a.base}/api/workspaces/{a.workspace}"
 
     def call(method, path, body=None):
@@ -414,6 +419,8 @@ def main() -> int:
     by_name = {d["name"]: d["id"] for d in live}
     failures = 0
     for name, desc, filters, widgets in DASHBOARDS:
+        if a.only and name not in a.only:
+            continue
         key, domain = DASHBOARD_META[name]
         old = by_key.get(key) or by_name.get(name)
         if old:

@@ -10,7 +10,7 @@ document moved between the two dates in its title. It is the only export that sh
 exports lack (Scrap Note, Increase / Decrease Stock, Inventory Transfer, sub-contractor DN / GIN, Return To Supplier).
 
 Checks before anything is written (the file is refused otherwise):
-  * the title states the period ('For The Period From dd/mm/yyyy To dd/mm/yyyy');
+  * the title states the period ('For The Period From dd/mm/yyyy To dd/mm/yyyy', or with dashes);
   * the first column pair is OPENING and the last is CLOSING;
   * on every row OPENING + all documents = CLOSING, in units.
 Cells with no movement are left out. 'Product No.' is the text before the first ' - ' of the report's product label.
@@ -27,7 +27,8 @@ from pathlib import Path
 from .readers import read_workbook
 
 HEADERS = ["Product No.", "Product Description", "Document Type", "Quantity", "Value", "Period From", "Period To"]
-_PERIOD = re.compile(r"For The Period From (\d{2})/(\d{2})/(\d{4}) To (\d{2})/(\d{2})/(\d{4})", re.I)
+# dd/mm/yyyy in the 2 Nov 2026 download; dd-mm-yyyy when Expand is opened with the Indian locale (the daily export's browser)
+_PERIOD = re.compile(r"For The Period From (\d{2})[/-](\d{2})[/-](\d{4}) To (\d{2})[/-](\d{2})[/-](\d{4})", re.I)
 
 
 class LayoutError(Exception):
@@ -50,7 +51,7 @@ def normalise(path: Path) -> tuple[list[list[str]], dict]:
     rows = next(iter(book.values()))
     period = next((m for r in rows[:8] for v in r if v and (m := _PERIOD.search(str(v)))), None)
     if period is None:
-        raise LayoutError("the title does not state the period ('For The Period From dd/mm/yyyy To dd/mm/yyyy')")
+        raise LayoutError("the title does not state the period ('For The Period From dd/mm/yyyy To dd/mm/yyyy', or with dashes)")
     p_from = f"{period[3]}-{period[2]}-{period[1]}"; p_to = f"{period[6]}-{period[5]}-{period[4]}"
     h = next((i for i, r in enumerate(rows[:12]) if len(r) > 1 and r[1] and str(r[1]).strip().upper() == "OPENING"), None)
     if h is None:

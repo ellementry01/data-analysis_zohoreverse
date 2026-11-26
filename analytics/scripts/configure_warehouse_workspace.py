@@ -32,7 +32,11 @@ IMPORTS = [("v_purchase_order_lines", "purchase_order_lines"),     # 2.4: every 
            ("v_agent_rules", "agent_rules"),                       # 2.16: the alert rules and their current thresholds
            ("v_agent_runs", "agent_runs"),                         # 2.16: agent runs (succeeded / failed)
            # 2.17: per product, stock that moved with no document vs the ERP documents no export carries
-           ("v_unexplained_stock_by_document", "unexplained_stock_by_document")]
+           ("v_unexplained_stock_by_document", "unexplained_stock_by_document"),
+           # 2.19: the reorder check for the Bagru warehouse: plain facts the app turns into order quantities (services/reorder.py)
+           ("v_reorder_inputs", "reorder_inputs"),
+           ("v_reorder_sales_monthly", "reorder_sales_monthly"),
+           ("v_reorder_data_quality", "reorder_data_quality")]
 B2C_EXPORT = "WHEN channel_code = 'EXPORT_B2C' THEN 'B2C export' "
 LABEL_COLUMNS = [
     ("fulfilment", "Order status",

@@ -486,6 +486,15 @@ class AgentDecision(Base):
     memory_id: Mapped[int | None] = mapped_column(ForeignKey("memories.id", ondelete="SET NULL"), nullable=True)
 
 
+class ReorderSettings(Base):
+    """The owner's reorder settings for a workspace (buffer days, extra stock, order trigger by grade, target cover, growth
+    limits). One row per workspace; missing keys fall back to the defaults in services/reorder_calc.Settings."""
+    __tablename__ = "reorder_settings"
+    workspace_id: Mapped[int] = mapped_column(ForeignKey("workspaces.id", ondelete="CASCADE"), primary_key=True)
+    values: Mapped[dict] = mapped_column(JSON, default=dict)
+    updated_by: Mapped[str] = mapped_column(String(200), default="")
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+
 class Briefing(Base):
     """The executive briefing (Phase 7): facts computed in code, worded by Sonnet (or by code when the model is off or
     its wording failed the number check). Same facts = same briefing (fingerprint)."""
