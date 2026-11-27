@@ -89,8 +89,10 @@ for fac,city in im:
 # Virtual locations required by the target design
 loc("EMPLOYEE_EXHIBITION",None,"With employees (exhibitions)","EMPLOYEE_HOLDING","SELF","08",None,True,False,"NONE",True,False,None,
     "Virtual location: stock issued to employees for exhibitions until it comes back (BR-029)","")
-loc("CONSIGN_BLINKIT",None,"Blinkit (Kiranakart) consignment stock","PARTNER_CONSIGNMENT","BLINKIT",None,None,True,True,"NONE",True,False,None,
-    "Virtual location: stock invoiced to Kiranakart sale-or-return, until sold through or returned (BR-022). Separate from the Blinkit feeder locations the ERP tracks by stock transfer","Are Kiranakart invoices and transfers to Blinkit feeders two different supply routes?")
+loc("CONSIGN_BLINKIT",None,"Blinkit (Blink Commerce) consignment stock","PARTNER_CONSIGNMENT","BLINKIT",None,None,True,True,"NONE",True,False,None,
+    "Virtual location: stock invoiced to Blink Commerce Pvt. Ltd. (Blinkit) sale-or-return, until sold through or returned (BR-022). Separate from the Blinkit feeder locations the ERP tracks by stock transfer. Owner 26 Nov 2026: Blinkit buys only as Blink Commerce; Kiranakart is Zepto","")
+loc("CONSIGN_ZEPTO",None,"Zepto (Kiranakart) consignment stock","PARTNER_CONSIGNMENT","OTHER",None,None,True,True,"NONE",False,True,None,
+    "Virtual location: stock invoiced to Kiranakart Technologies (Zepto) sale-or-return, until returned (BR-022). Owner 26 Nov 2026: Kiranakart is Zepto, not Blinkit; the arrangement has ended (inactive, history kept)","")
 loc("CONSIGN_INSTAMART",None,"Instamart consignment stock","PARTNER_CONSIGNMENT","INSTAMART",None,None,True,True,"NONE",True,True,None,
     "Virtual location: stock invoiced to Instamart's buying accounts (Cloudstore Retail, Cloudkart Ventures, Jupiter Kart, PJTJ Technologies, Moksh Enterprises) sale-or-return, until Instamart sells it (all facilities pooled) or returns it (BR-022, BR-034). Business confirmed 2026-11-02","")
 
@@ -203,8 +205,9 @@ C = [  # code, name, sub, group, confirmed, note
  ("B2B","B2B / Wholesale","Outright","B2B",True,"Final invoices (business confirmed)"),
  ("FRANCHISE","Franchise Stores","Sale-or-return","B2B",True,"Business confirmed sale-or-return"),
  ("SIS","Shop-in-Shop","Sale-or-return","B2B",True,"Business confirmed sale-or-return"),
- ("BLINKIT","Blinkit","Quick commerce","QUICK_COMMERCE",True,"Sale-or-return"),
+ ("BLINKIT","Blinkit","Quick commerce","QUICK_COMMERCE",True,"Sale-or-return; buys only as Blink Commerce Pvt. Ltd. (owner 26 Nov 2026)"),
  ("INSTAMART","Instamart","Quick commerce","QUICK_COMMERCE",True,"Sale-or-return"),
+ ("ZEPTO","Zepto","Quick commerce","QUICK_COMMERCE",True,"Sale-or-return with Kiranakart Technologies; arrangement ended (owner 26 Nov 2026)",False),
  ("EXPORT_VIA_DILEEP","Exports","Via Dileep (cost-to-cost)","B2B",True,"Business confirmed"),
  ("EXPORT_DIRECT","Exports","Direct","B2B",False,"Only 2 Rs 1 lines (Hindustan Exports, Singapore)"),
  ("EXPORT_B2C","Exports","B2C export (Ellementry International)","D2C_WEBSITE",True,
@@ -293,7 +296,7 @@ def chan_alias_rule(src, code):
     return {"AMAZON_FBA":"BR-008","EXPORT_VIA_DILEEP":"BR-007"}.get(code, "BR-006")
 FULFIL = {"WEBSITE":("SELF_SHIP",False),"AMAZON_FBA":("AMAZON_FBA",False),"AMAZON_SELF_SHIP":("SELF_SHIP",False),
           "AMAZON_SELLER_FLEX":("SELLER_FLEX",False),"OWN_STORE":("STORE",False),"B2B":("NONE",False),
-          "FRANCHISE":("PARTNER",True),"SIS":("PARTNER",True),"BLINKIT":("PARTNER",True),"INSTAMART":("PARTNER",True),
+          "FRANCHISE":("PARTNER",True),"SIS":("PARTNER",True),"BLINKIT":("PARTNER",True),"INSTAMART":("PARTNER",True),"ZEPTO":("PARTNER",True),
           "EXPORT_VIA_DILEEP":("NONE",False),"EXPORT_DIRECT":("NONE",False),"INTERNAL_EMPLOYEE":("NONE",False)}
 fulfil = lambda c: FULFIL.get(c, ("SELF_SHIP",False))   # marketplaces: shipped from Bagru (WMS shows Myntra, Nykaa, Tata Cliq)
 w("ref_location_master.csv",["location_code","erp_location_name","location_name","location_type","operated_by","gst_state_code","city","is_stock_holding",
@@ -303,7 +306,7 @@ w("ref_location_alias.csv",["source_name","source_field","source_value","locatio
 w("ref_document_prefix_location.csv",["source_name","doc_prefix","location_code","is_confirmed","notes","rule_id"],
   [("ERP_STOCK_TRANSFER_OUT",p,c,"false",f"Derived: {n} linked receipts all name this sender (100%)",loc_rule(c)) for p,c,n in PFX])
 w("ref_channel_master.csv",["channel_code","channel_name","sub_channel_name","channel_group","is_active","is_confirmed","notes","fulfilment_model","is_sale_or_return"],
-  [(c[0],c[1],c[2],c[3],"true",b(c[4]),c[5],fulfil(c[0])[0],b(fulfil(c[0])[1])) for c in C])
+  [(c[0],c[1],c[2],c[3],b(c[6] if len(c) > 6 else True),b(c[4]),c[5],fulfil(c[0])[0],b(fulfil(c[0])[1])) for c in C])   # 7th item: is_active
 w("ref_channel_alias.csv",["source_name","source_field","source_value","channel_code","priority","is_confirmed","notes","rule_id"],
   [(a[0],a[1],a[2],a[3],a[4],b(a[5]),a[6],chan_alias_rule(a[0],a[3])) for a in CA])
 # ref_partner_type_channel.csv is maintained directly (rule ids); not generated

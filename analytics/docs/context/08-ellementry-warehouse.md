@@ -167,7 +167,7 @@ Current ids are 192–201 (Stock 195, Fulfilment 196); they change on every rebu
 
 Choices that keep tiles honest:
 - Periods are explicit dates, because the data ends on 15 Sep 2026.
-- Stock tiles exclude partner ledger balances (no opening balance). The Blinkit consignment balance (−5,749 units) is hidden.
+- Stock tiles exclude partner ledger balances (no opening balance). The former "Blinkit" consignment balance (−5,749 units) was Zepto's (Kiranakart) returns of older supplies; since 2.21 it sits on CONSIGN_ZEPTO (inactive) and CONSIGN_BLINKIT holds Blink Commerce's stock.
 - "In transit" counts transfers sent in the last 60 days; older unreceived transfers are a separate exception tile.
 
 ### COO readiness review (2026-11-03, live data, schema 2.15)
@@ -209,13 +209,13 @@ The user chose **not to fix yet** ("Not now"); the fixes below are the next job 
 - **Partner list (D-019):** franchise, SIS and Instamart accounts are classified, and since 12 Nov 2026 Titan, Culver Max, Expo Digital and Natures Basket are B2B customers (owner). ₹2.17 Cr (3,381 lines) is still unclassified, top names Blink Commerce (Blinkit, parked), Sundry Customer, The Home Story, Madhur Mangal. About 210 names have one to three bills and no returns (₹0.88 Cr). Needed: the owner's yes to classify those as outright B2B, then switch on `partner_list_complete`. The factory list (G-005) is also still needed.
 - **Partner returns on two routes (D-089):** Shoppers Stop and closed franchises send goods back on credit notes (GIR) and on return POs (GRN). Both add stock at Bagru; only credit notes reduce the partner's stock. Partner balances (sent minus credit notes, no opening, no sell-out) are therefore not real stock and stay off the tiles.
 - **Fulfilment:** the WMS dispatch report is the OMS report. Missing delivery dates and marketplace RTO must come from seller-panel or courier exports (D-112, D-113); courier codes need confirming (D-111).
-- **Blinkit is parked** (D-005, D-050, D-051, D-092) until data from the new seller arrangement arrives. **Zepto** has no data yet.
+- **Blinkit / Zepto (corrected 26 Nov 2026, schema 2.21):** KIRANAKART TECHNOLOGIES (4 branch names) is **Zepto** (arrangement ended; channel ZEPTO, CONSIGN_ZEPTO, inactive), not Blinkit. **Blinkit** buys only as **Blink Commerce Pvt. Ltd.**, sale-or-return (channel BLINKIT, CONSIGN_BLINKIT); the Blinkit sell-out file is linked to it. Blinkit's sell-out is not yet taken off CONSIGN_BLINKIT (Instamart's is, BR-034): owner to decide. The own Blinkit feeder locations (Mumbai M10, Pune P2) are unchanged.
 - **Mappings added from data evidence are `is_confirmed = false`**, with the evidence in the notes, until the business confirms them.
 
 ## Limits the owner has accepted (12 Nov 2026)
 - **Stock is month-end.** Daily stock uploads are not possible (G-001 closed, D-004 solved as an accepted limit). Stock dashboards and alerts read the latest month-end (or mid-month) report.
 - **Instamart's past inventory cannot be fetched.** The dashboard shows a floor (`closing_qty_at_least`); one portal download on any single day, with sales loaded to that day, would give the true figure.
-- **Blinkit is parked** until the new seller arrangement has data.
+- **Blinkit** (Blink Commerce) is classified since 2.21 and counts in the reorder forecast like Instamart since 2.22 (owner, 27 Nov 2026); Zepto stays out.
 - **"Discontinued" means "do not reorder, sell what is left"**; some discontinued products are no longer sold at all. The owner will say later how to split the two; until then stock-out and low-cover alerts cover continued products only.
 - **Not decided yet:** near-free lines (D-023), the rule for one-off B2B buyers (D-019), and the move from the fixed period (data ends 15 Sep 2026) to a monthly refresh.
 

@@ -15,7 +15,7 @@ ITEM_TYPE,PRODUCT_MASTER,SHIPPING CHARGE RCPT,CHARGE,true,Shipping charge on dom
 ITEM_TYPE,PRODUCT_MASTER,GIFTING,CHARGE,true,Gifting Charges Receipt,BR-014
 ITEM_TYPE,PRODUCT_MASTER,PACKING,CHARGE,false,'Branding Expenses' on 7 domestic lines; treated as a charge,BR-014
 ORDER_NUMBER_PLACEHOLDER,ERP_RETAIL_SALES,Ellementry Store,NONE,false,Own-store bills carry this text instead of an order number,
-PLATFORM_PARTNER,BLINKIT_SALES,*,KIRANAKART TECHNOLOGIES PVT LTD,true,Blinkit's legal entity,BR-012
+PLATFORM_PARTNER,BLINKIT_SALES,*,Blink Commerce Pvt. Ltd.,true,Blinkit's buying entity (owner 26 Nov 2026; Kiranakart is Zepto),BR-012
 SHIPMENT_STATUS,WMS_DISPATCH,delivered,DELIVERED,false,Full dispatch export Oct 2026,
 SHIPMENT_STATUS,WMS_DISPATCH,Shipped,SHIPPED,false,Shipped; not yet delivered in the export,
 SHIPMENT_STATUS,WMS_DISPATCH,RTO Delivered,RTO_DELIVERED,false,Returned to origin and received back,

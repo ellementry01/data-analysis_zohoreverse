@@ -70,7 +70,7 @@ Readable copy of [`Data_Issues_and_Doubts_Log_2026-10-30.xlsx`](Data_Issues_and_
 | D-028 | Domestic sales | Person names are employees taking exhibition stock | Any person's name is an employee; no list needed | Resolved by the business |
 | D-029 | Returns | FBA-named contacts in retail returns | Customer returns going back to FBA | Resolved by the business |
 | D-030 | Returns | Person names in domestic returns | Employees returning exhibition stock | Resolved by the business |
-| D-031 | Returns | Kiranakart Technologies (Blinkit) appears in domestic returns | Blinkit returns unsold stock | Resolved by the business |
+| D-031 | Returns | Kiranakart Technologies appears in domestic returns | Zepto returning unsold sale-or-return stock (corrected by the owner 26 Nov 2026: Kiranakart is Zepto, not Blinkit; Blinkit is Blink Commerce Pvt. Ltd.; schema 2.21) | Resolved by the business |
 | D-032 | Returns | Return date field holds several dates joined by ';' | Raw keeps the text unchanged; handled with the goods-receipt issue | Handled in the warehouse |
 | D-033 | Returns | Return date column name differs by file | Mapped explicitly per source | Handled in the warehouse |
 | D-034 | Returns | ~7% of retail returns don't match a sale in the sample | Re-checked on the full data: returns with no matching sale are for sales before 1 Apr 2025, which are outside the loaded period (retail 1,010 and domestic 1,930 lines). Expected; check return_without_original_sale. | Handled in the warehouse |

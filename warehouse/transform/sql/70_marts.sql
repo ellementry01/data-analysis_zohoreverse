@@ -445,7 +445,7 @@ LEFT JOIN ref.code_mapping lb ON lb.domain = 'RETURN_REASON_LABEL' AND lb.source
 -- 2.19 Reorder (owner, 18 Nov 2026), replaces the 2.18 60-day rule. The warehouse supplies plain facts; the forecast, ideal stock,
 -- reorder point and order quantity are worked out by the app (backend/app/services/reorder.py) from the settings the owner edits
 -- on the dashboard. Scope: the Bagru warehouse only. Sales counted = all retail sales, net of returns, every channel except
--- reorder.excluded_channels (B2B orders to a business, exports via the parent company, unknown channel, Blinkit credit notes).
+-- reorder.excluded_channels (B2B orders to a business, exports via the parent company, unknown channel, Zepto; Blinkit counts like Instamart since 2.22).
 -- Franchise, shop-in-shop and own-store sales are counted because that stock also leaves through the warehouse.
 -- dependants first: data_quality reads inputs, inputs reads sales_monthly (a re-run failed in the old order)
 -- 2.20 Expand stock status: company-wide stock per product on the newest export day (Stock Listing, all channels).

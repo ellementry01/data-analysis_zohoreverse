@@ -1,4 +1,4 @@
-# Ellementry Data Warehouse — v2.20
+# Ellementry Data Warehouse — v2.22
 
 Target: PostgreSQL 16+ (local; runs on the PostgreSQL 18 service on this PC), portable to a cloud warehouse later.
 Status: v2.4 = v2.3 plus the supply / fulfilment / stock dashboard fixes (below). v2.3 = v2.2 (business-first model,
@@ -110,6 +110,12 @@ SKU. New views for the dashboards built on 2 Nov: `mart.v_slow_stock` (days sinc
 `mart.v_partner_stock_monthly` (sent / returned / sold / balance at sale-or-return partners), and `v_days_of_cover`
 gains `stock_value_cost`, `category_label`, `cover_band`. The Shopify returns export was not loaded: every reason in it
 is "other-reason".
+
+2.22 (`sql/300_reorder_blinkit.sql`, 27 Nov 2026): Blinkit counts in the reorder sales like Instamart (owner); Zepto stays out.
+
+2.21 (`sql/290_zepto_blinkit.sql` + seeds, 26 Nov 2026): KIRANAKART TECHNOLOGIES is **Zepto** (channel ZEPTO, CONSIGN_ZEPTO,
+both inactive), not Blinkit; **Blink Commerce Pvt. Ltd.** is Blinkit's sale-or-return partner (CONSIGN_BLINKIT; the Blinkit
+sell-out is linked to it). `reorder.excluded_channels` gains ZEPTO, so the reorder scope is unchanged.
 
 2.20 (`sql/280_expand_daily_sources.sql`, 25-26 Nov 2026): the **daily Expand export** (`../expand-data-sync`) feeds the
 warehouse every morning, and `prototype_period_end` = `yesterday` (resolved by `transform` when it runs; `reconcile.py` uses the

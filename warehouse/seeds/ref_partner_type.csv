@@ -3,7 +3,7 @@ D2C_CHANNEL_ACCOUNT,"ERP pseudo-customer on retail invoices (Shopify_Customer, A
 B2B_CUSTOMER,Outright B2B / wholesale sale. Final: not returned for being unsold,false,false,false,BR-010
 FRANCHISE_PARTNER,Franchise store supplied sale-or-return,false,false,true,BR-010
 SIS_PARTNER,"Shop-in-shop counter inside a retailer, supplied sale-or-return",false,false,true,BR-010
-QUICK_COMMERCE_PARTNER,"Quick-commerce entity (e.g. Kiranakart Technologies = Blinkit), supplied sale-or-return",false,false,true,BR-010
+QUICK_COMMERCE_PARTNER,"Quick-commerce entity (Blink Commerce = Blinkit; Kiranakart Technologies = Zepto, ended), supplied sale-or-return",false,false,true,BR-010
 GROUP_EXPORT,Dileep group entity billed cost-to-cost for export orders (exports are routed through Dileep),false,true,false,BR-007
 EXPORT_CUSTOMER,Overseas customer billed directly,false,false,false,
 EMPLOYEE,Company employee taking stock out for exhibitions or demos and bringing it back,true,false,false,BR-011

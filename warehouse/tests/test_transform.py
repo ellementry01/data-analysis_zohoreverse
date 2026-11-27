@@ -100,7 +100,8 @@ def test_when_list_is_complete_elimination_applies_and_employee_stock_moves_to_h
 
 def test_ledger_rules():
     assert q("SELECT count(*) FROM core.fact_stock_movement m JOIN core.dim_product p USING (product_key) WHERE p.item_type IN ('CHARGE','SERVICE')")[0][0] == 0
-    # Kiranakart (Blinkit) credit notes: unsold stock leaves the consignment location and arrives back (BR-022)
+    # sale-or-return credit notes (Zepto = Kiranakart, Blinkit = Blink Commerce, franchise ...): unsold stock leaves the
+    # consignment location and arrives back (BR-022)
     out_, in_ = q("SELECT sum(-m.quantity) FILTER (WHERE t.movement_code = 'CONSIGNMENT_RETURN_OUT'), "
                   "sum(m.quantity) FILTER (WHERE t.movement_code = 'CONSIGNMENT_RETURN_IN') "
                   "FROM core.fact_stock_movement m JOIN core.dim_movement_type t USING (movement_type_key)")[0]

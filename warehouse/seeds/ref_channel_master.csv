@@ -16,8 +16,9 @@ OWN_STORE,Own Stores,Own Stores,OFFLINE_RETAIL,true,false,"Store identity is the
 B2B,B2B / Wholesale,Outright,B2B,true,true,Final invoices (business confirmed),NONE,false
 FRANCHISE,Franchise Stores,Sale-or-return,B2B,true,true,Business confirmed sale-or-return,PARTNER,true
 SIS,Shop-in-Shop,Sale-or-return,B2B,true,true,Business confirmed sale-or-return,PARTNER,true
-BLINKIT,Blinkit,Quick commerce,QUICK_COMMERCE,true,true,Sale-or-return,PARTNER,true
+BLINKIT,Blinkit,Quick commerce,QUICK_COMMERCE,true,true,Sale-or-return; buys only as Blink Commerce Pvt. Ltd. (owner 26 Nov 2026),PARTNER,true
 INSTAMART,Instamart,Quick commerce,QUICK_COMMERCE,true,true,Sale-or-return,PARTNER,true
+ZEPTO,Zepto,Quick commerce,QUICK_COMMERCE,false,true,Sale-or-return with Kiranakart Technologies; arrangement ended (owner 26 Nov 2026),PARTNER,true
 EXPORT_VIA_DILEEP,Exports,Via Dileep (cost-to-cost),B2B,true,true,Business confirmed,NONE,false
 EXPORT_DIRECT,Exports,Direct,B2B,true,false,"Only 2 Rs 1 lines (Hindustan Exports, Singapore)",NONE,false
 EXPORT_B2C,Exports,B2C export (Ellementry International),D2C_WEBSITE,true,true,Business confirmed (Oct 2026): Ellementry International = B2C export to consumers abroad; B2B exports go through Dileep (EXPORT_VIA_DILEEP),SELF_SHIP,false
