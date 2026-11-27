@@ -1,4 +1,4 @@
-# Ellementry Data Warehouse — v2.22
+# Ellementry Data Warehouse — v2.23
 
 Target: PostgreSQL 16+ (local; runs on the PostgreSQL 18 service on this PC), portable to a cloud warehouse later.
 Status: v2.4 = v2.3 plus the supply / fulfilment / stock dashboard fixes (below). v2.3 = v2.2 (business-first model,
@@ -110,6 +110,13 @@ SKU. New views for the dashboards built on 2 Nov: `mart.v_slow_stock` (days sinc
 `mart.v_partner_stock_monthly` (sent / returned / sold / balance at sale-or-return partners), and `v_days_of_cover`
 gains `stock_value_cost`, `category_label`, `cover_band`. The Shopify returns export was not loaded: every reason in it
 is "other-reason".
+
+2.23 (`sql/310_promotion_and_b2b_partners.sql` + seeds, 27 Nov 2026): **sales promotion** (owner): trading items billed at
+Rs 0-3 a unit (`promotion_max_unit_rate`) are flagged `core.fact_sales_line.is_promotion`; the stock leaves as movement
+PROMOTION (type 19) but the units are left out of `v_net_sales_daily.units_sold` (new column `promotion_units`) and so out
+of the reorder forecast; the rupees stay in net sales. Sundry Customer is excluded (`promotion_exclude_partners`: a real
+customer billed at Rs 1 to hold stock). Seeds: 184 customers from the owner's B2B party master are `B2B_CUSTOMER`
+(Sundry included); 22 corrugated gift boxes are PACKAGING (`ITEM_TYPE` overrides). Unclassified sales Rs 2.24 Cr -> 1.04 Cr.
 
 2.22 (`sql/300_reorder_blinkit.sql`, 27 Nov 2026): Blinkit counts in the reorder sales like Instamart (owner); Zepto stays out.
 

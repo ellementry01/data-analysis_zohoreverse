@@ -161,3 +161,25 @@ ERP_DOCUMENT_COVERAGE,ERP_DOC_STOCK_MOVEMENT,Inventory Transfer,NOT_IN_EXPORTS,f
 ERP_DOCUMENT_COVERAGE,ERP_DOC_STOCK_MOVEMENT,GIN (SubContractor),NOT_IN_EXPORTS,false,"2.17: no export carries these documents (D-124); used to explain stock that moved without a document",
 ERP_DOCUMENT_COVERAGE,ERP_DOC_STOCK_MOVEMENT,Return To Supplier,NOT_IN_EXPORTS,false,"2.17: no export carries these documents (D-124); used to explain stock that moved without a document",
 ERP_DOCUMENT_COVERAGE,ERP_DOC_STOCK_MOVEMENT,Decrease Stock,NOT_IN_EXPORTS,false,"2.17: no export carries these documents (D-124); used to explain stock that moved without a document",
+ITEM_TYPE,PRODUCT_MASTER,CAGCA4142,PACKAGING,true,"Corrugated gift box (Box 10-Corrugated Giftbox): gifting material billed at Rs 12-72, not a product sale (owner, 27 Nov 2026)",BR-014
+ITEM_TYPE,PRODUCT_MASTER,CAGCA4143,PACKAGING,true,"Corrugated gift box (Box 11-Corrugated Giftbox): gifting material billed at Rs 12-72, not a product sale (owner, 27 Nov 2026)",BR-014
+ITEM_TYPE,PRODUCT_MASTER,CGGCA3467,PACKAGING,true,"Corrugated gift box (Box 1-Corrugated Giftbox): gifting material billed at Rs 12-72, not a product sale (owner, 27 Nov 2026)",BR-014
+ITEM_TYPE,PRODUCT_MASTER,CGGCA3468,PACKAGING,true,"Corrugated gift box (Box 2-Corrugated Giftbox): gifting material billed at Rs 12-72, not a product sale (owner, 27 Nov 2026)",BR-014
+ITEM_TYPE,PRODUCT_MASTER,CGGCA3469,PACKAGING,true,"Corrugated gift box (Box 3-Corrugated Giftbox): gifting material billed at Rs 12-72, not a product sale (owner, 27 Nov 2026)",BR-014
+ITEM_TYPE,PRODUCT_MASTER,CGGCA3470,PACKAGING,true,"Corrugated gift box (Box 4-Corrugated Giftbox): gifting material billed at Rs 12-72, not a product sale (owner, 27 Nov 2026)",BR-014
+ITEM_TYPE,PRODUCT_MASTER,CGGCA3471,PACKAGING,true,"Corrugated gift box (Box 5-Corrugated Giftbox): gifting material billed at Rs 12-72, not a product sale (owner, 27 Nov 2026)",BR-014
+ITEM_TYPE,PRODUCT_MASTER,CGGCA3472,PACKAGING,true,"Corrugated gift box (Box 6-Corrugated Giftbox): gifting material billed at Rs 12-72, not a product sale (owner, 27 Nov 2026)",BR-014
+ITEM_TYPE,PRODUCT_MASTER,CGGCA3473,PACKAGING,true,"Corrugated gift box (Box 7-Corrugated Giftbox): gifting material billed at Rs 12-72, not a product sale (owner, 27 Nov 2026)",BR-014
+ITEM_TYPE,PRODUCT_MASTER,CGGCA4237,PACKAGING,true,"Corrugated gift box (Corrugated Box pink mug and jar candle): gifting material billed at Rs 12-72, not a product sale (owner, 27 Nov 2026)",BR-014
+ITEM_TYPE,PRODUCT_MASTER,CGGCA4238,PACKAGING,true,"Corrugated gift box (Corrugated box black mug and candle): gifting material billed at Rs 12-72, not a product sale (owner, 27 Nov 2026)",BR-014
+ITEM_TYPE,PRODUCT_MASTER,CGGCA4239,PACKAGING,true,"Corrugated gift box (Corrugated box mug and stainer): gifting material billed at Rs 12-72, not a product sale (owner, 27 Nov 2026)",BR-014
+ITEM_TYPE,PRODUCT_MASTER,CGGCA4240,PACKAGING,true,"Corrugated gift box (Corrugated box yellow mug and coconut bowl): gifting material billed at Rs 12-72, not a product sale (owner, 27 Nov 2026)",BR-014
+ITEM_TYPE,PRODUCT_MASTER,CGGCA4241,PACKAGING,true,"Corrugated gift box (Corrugated box mug and candle): gifting material billed at Rs 12-72, not a product sale (owner, 27 Nov 2026)",BR-014
+ITEM_TYPE,PRODUCT_MASTER,CGGCA4242,PACKAGING,true,"Corrugated gift box (Corrugated box green mug with coconut bowl): gifting material billed at Rs 12-72, not a product sale (owner, 27 Nov 2026)",BR-014
+ITEM_TYPE,PRODUCT_MASTER,CGGCA4249,PACKAGING,true,"Corrugated gift box (Terracotta set of 2 Box 12 - Corrugated Giftbox): gifting material billed at Rs 12-72, not a product sale (owner, 27 Nov 2026)",BR-014
+ITEM_TYPE,PRODUCT_MASTER,CGGCA4250,PACKAGING,true,"Corrugated gift box (Forever Bloom Box 13 - Corrugated Giftbox): gifting material billed at Rs 12-72, not a product sale (owner, 27 Nov 2026)",BR-014
+ITEM_TYPE,PRODUCT_MASTER,CGGCA4251,PACKAGING,true,"Corrugated gift box (Wood Hurricane Box 14 - Corrugated Giftbox): gifting material billed at Rs 12-72, not a product sale (owner, 27 Nov 2026)",BR-014
+ITEM_TYPE,PRODUCT_MASTER,CGGCA4252,PACKAGING,true,"Corrugated gift box (Gawdeep Diya Box 15 - Corrugated Giftbox): gifting material billed at Rs 12-72, not a product sale (owner, 27 Nov 2026)",BR-014
+ITEM_TYPE,PRODUCT_MASTER,CGGCA4562,PACKAGING,true,"Corrugated gift box (Corrugated brown box): gifting material billed at Rs 12-72, not a product sale (owner, 27 Nov 2026)",BR-014
+ITEM_TYPE,PRODUCT_MASTER,CGSTA3745,PACKAGING,true,"Corrugated gift box (Box 8 Corrugated Giftbox): gifting material billed at Rs 12-72, not a product sale (owner, 27 Nov 2026)",BR-014
+ITEM_TYPE,PRODUCT_MASTER,CGSTA3746,PACKAGING,true,"Corrugated gift box (Box 9 Corrugated Giftbox): gifting material billed at Rs 12-72, not a product sale (owner, 27 Nov 2026)",BR-014

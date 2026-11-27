@@ -8,12 +8,14 @@
 CREATE OR REPLACE VIEW mart.v_net_sales_daily AS
 WITH lines AS (
     SELECT bill_date_key AS date_key, channel_key, location_key, product_key, partner_key,
-           quantity AS units_sold, 0::NUMERIC AS units_returned, coalesce(net_sales_amount, 0) AS sales_amount, 0::NUMERIC AS returns_amount,
-           (net_amount_method = 'MISSING') AS has_missing_amount
+           CASE WHEN is_promotion THEN 0 ELSE quantity END AS units_sold, 0::NUMERIC AS units_returned,
+           coalesce(net_sales_amount, 0) AS sales_amount, 0::NUMERIC AS returns_amount,
+           (net_amount_method = 'MISSING') AS has_missing_amount,
+           CASE WHEN is_promotion THEN quantity ELSE 0 END AS promotion_units          -- owner, 27 Nov 2026: given away, not sold
     FROM core.fact_sales_line
     UNION ALL
     SELECT return_date_key, channel_key, receiving_location_key, product_key, partner_key,
-           0, quantity, 0, coalesce(net_return_amount, 0), (net_amount_method = 'MISSING')
+           0, quantity, 0, coalesce(net_return_amount, 0), (net_amount_method = 'MISSING'), 0
     FROM core.fact_return_line)
 SELECT d.calendar_date, d.fiscal_year_label, d.fiscal_month, d.month_start_date,
        c.channel_code, c.channel_name, c.sub_channel_name, c.channel_group,
@@ -21,7 +23,8 @@ SELECT d.calendar_date, d.fiscal_year_label, d.fiscal_month, d.month_start_date,
        pt.partner_type, pt.is_related_party, pt.is_sale_or_return,
        sum(units_sold) AS units_sold, sum(units_returned) AS units_returned,
        sum(sales_amount) AS gross_sales, sum(returns_amount) AS returns, sum(sales_amount) - sum(returns_amount) AS net_sales,
-       bool_or(has_missing_amount) AS has_missing_amount
+       bool_or(has_missing_amount) AS has_missing_amount,
+       sum(promotion_units) AS promotion_units
 FROM lines x
 JOIN core.dim_date d ON d.date_key = x.date_key
 JOIN core.dim_channel c ON c.channel_key = x.channel_key

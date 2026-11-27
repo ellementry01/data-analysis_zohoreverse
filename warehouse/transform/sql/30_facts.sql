@@ -74,6 +74,15 @@ LEFT JOIN lk_loc l ON l.source_name = 'ERP_DOMESTIC_SALES' AND l.source_field = 
 LEFT JOIN core.dim_partner pt ON pt.partner_name = s.contact_name AND pt.partner_role = 'CUSTOMER'          -- channel via partner (BR-010)
 WHERE s.bill_date BETWEEN (SELECT period_start FROM ctx) AND (SELECT period_end FROM ctx) AND s.quantity > 0;
 
+-- sales promotion (owner, 27 Nov 2026; D-023): trading items billed at Rs 0-3 a unit are given away, not sold
+-- Not for the customers in promotion_exclude_partners (Sundry Customer: billed at Rs 1 to hold stock for a real order).
+UPDATE core.fact_sales_line s SET is_promotion = TRUE
+FROM core.dim_product p, core.dim_partner pt
+WHERE p.product_key = s.product_key AND p.item_type = 'TRADING' AND pt.partner_key = s.partner_key
+  AND s.unit_rate <= (SELECT setting_value::NUMERIC FROM meta.pipeline_setting WHERE setting_key = 'promotion_max_unit_rate')
+  AND NOT (pt.partner_name = ANY (SELECT btrim(x) FROM meta.pipeline_setting,
+                                         unnest(string_to_array(setting_value, ',')) x WHERE setting_key = 'promotion_exclude_partners'));
+
 -- --------------------------------------------------------------------- returns
 INSERT INTO core.fact_return_line (source_name, return_number, source_sku_code, line_occurrence, return_date_key,
     first_receipt_date_key, last_receipt_date_key, original_bill_number, order_key, product_key, receiving_location_key,
