@@ -20,7 +20,7 @@ mv AS (SELECT p.cur_key, m.location_key, m.product_key, mt.movement_code, sum(m.
        GROUP BY 1, 2, 3, 4),
 mvp AS (SELECT cur_key, location_key, product_key, sum(q) AS moved,
                coalesce(sum(q) FILTER (WHERE movement_code IN ('GOODS_RECEIPT','RETURN_INWARD','PRODUCTION_RECEIPT')), 0) AS received,
-               coalesce(sum(q) FILTER (WHERE movement_code IN ('SALE','ISSUE_UNCLASSIFIED','CONSIGNMENT_OUT')), 0) AS sold_or_issued,
+               coalesce(sum(q) FILTER (WHERE movement_code IN ('SALE','ISSUE_UNCLASSIFIED','CONSIGNMENT_OUT','PROMOTION')), 0) AS sold_or_issued,
                coalesce(sum(q) FILTER (WHERE movement_code IN ('SALE_RETURN','RECEIPT_UNCLASSIFIED','CONSIGNMENT_RETURN_IN')), 0) AS returned,
                coalesce(sum(q) FILTER (WHERE movement_code = 'TRANSFER_IN'), 0) AS transferred_in,
                coalesce(sum(q) FILTER (WHERE movement_code = 'TRANSFER_OUT'), 0) AS transferred_out

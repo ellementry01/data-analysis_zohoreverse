@@ -20,7 +20,8 @@ WHERE dl.location_code = (SELECT setting_value FROM meta.pipeline_setting WHERE 
 -- classify each sales line once
 CREATE TEMP TABLE sales_mv ON COMMIT DROP AS
 SELECT s.sales_line_id, s.bill_date_key d, s.location_key, s.product_key, s.quantity q, s.partner_key,
-       CASE WHEN pt.is_internal THEN 'EMPLOYEE' WHEN pt.is_sale_or_return THEN 'CONSIGNMENT'
+       CASE WHEN s.is_promotion THEN 'PROMOTION'                                   -- given away (owner, 27 Nov 2026)
+            WHEN pt.is_internal THEN 'EMPLOYEE' WHEN pt.is_sale_or_return THEN 'CONSIGNMENT'
             WHEN pt.partner_type = 'UNCLASSIFIED' OR s.partner_key = -1 THEN 'UNCLASSIFIED' ELSE 'SALE' END AS kind,
        cs.location_key AS consign_loc
 FROM core.fact_sales_line s
@@ -36,6 +37,9 @@ FROM sales_mv WHERE kind = 'SALE'
 UNION ALL
 SELECT d, location_key, product_key, (SELECT movement_type_key FROM mt WHERE movement_code = 'ISSUE_UNCLASSIFIED'), -q, NULL::SMALLINT, partner_key, 'fact_sales_line', sales_line_id
 FROM sales_mv WHERE kind = 'UNCLASSIFIED'
+UNION ALL   -- sales promotion: the stock leaves the selling location, not counted as sold
+SELECT d, location_key, product_key, (SELECT movement_type_key FROM mt WHERE movement_code = 'PROMOTION'), -q, NULL::SMALLINT, partner_key, 'fact_sales_line', sales_line_id
+FROM sales_mv WHERE kind = 'PROMOTION'
 UNION ALL   -- consignment: out at the selling location, in at the partner's location (BR-022)
 SELECT d, location_key, product_key, (SELECT movement_type_key FROM mt WHERE movement_code = 'CONSIGNMENT_OUT'), -q, consign_loc, partner_key, 'fact_sales_line', sales_line_id
 FROM sales_mv WHERE kind = 'CONSIGNMENT' AND consign_loc IS NOT NULL

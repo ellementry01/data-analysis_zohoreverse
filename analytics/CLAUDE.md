@@ -29,10 +29,10 @@ Also see `README.md` (user guide), `QA_REPORT.md` (security audit), `../research
 # Docker (from analytics/) — app on http://localhost:8000
 docker compose up -d --build
 docker compose up -d --force-recreate app   # after editing .env
-# Backend tests (from analytics/backend) — expect 658 passed, 1 skipped
+# Backend tests (from analytics/backend) — expect 658+ passed, 1 skipped (73 date tests incl. fy_to_date)
 TODAY_OVERRIDE=2026-10-17 python -m pytest -q
 # Frontend checks (from analytics/frontend)
 npm run typecheck && npm run build
 ```
 
-Last updated: 2026-11-25 (Expand daily export rewritten around Dynamic Reports and partly verified with the real login; **start from `docs/HANDOFF_2026-11-25.md`**). Before that 2026-11-19 (moved to a new laptop without Docker, see 09 'NEW LAPTOP'; stock availability/reorder page built on the branch stock-availability, uncommitted; Expand daily export built, not yet confirmed against the real screens, see 09 'Expand daily export'). Previously 2026-11-17 (warehouse schema 2.17 live, 2.18 half-applied for the on-hold stock availability work: see 09 'Resume here'; ten dashboards; AI assistants Phases 0-8 merged (sign-in not yet switched on; the rollout waves wait for hosting and Google sign-in); resume from "Resume here" in 09). Keep `docs/context/` current when you change behaviour, and add a line to 09's decision log.
+Last updated: 2026-11-27 (**start from `docs/HANDOFF_2026-11-27.md`**: warehouse 2.22 live, daily export running, work in progress listed there). Before that 2026-11-25 (Expand daily export rewritten around Dynamic Reports; `docs/HANDOFF_2026-11-25.md`). Before that 2026-11-19 (moved to a new laptop without Docker, see 09 'NEW LAPTOP'; stock availability/reorder page built on the branch stock-availability, uncommitted; Expand daily export built, not yet confirmed against the real screens, see 09 'Expand daily export'). Previously 2026-11-17 (warehouse schema 2.17 live, 2.18 half-applied for the on-hold stock availability work: see 09 'Resume here'; ten dashboards; AI assistants Phases 0-8 merged (sign-in not yet switched on; the rollout waves wait for hosting and Google sign-in); resume from "Resume here" in 09). Keep `docs/context/` current when you change behaviour, and add a line to 09's decision log.

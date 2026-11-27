@@ -217,7 +217,8 @@ The user chose **not to fix yet** ("Not now"); the fixes below are the next job 
 - **Instamart's past inventory cannot be fetched.** The dashboard shows a floor (`closing_qty_at_least`); one portal download on any single day, with sales loaded to that day, would give the true figure.
 - **Blinkit** (Blink Commerce) is classified since 2.21 and counts in the reorder forecast like Instamart since 2.22 (owner, 27 Nov 2026); Zepto stays out.
 - **"Discontinued" means "do not reorder, sell what is left"**; some discontinued products are no longer sold at all. The owner will say later how to split the two; until then stock-out and low-cover alerts cover continued products only.
-- **Not decided yet:** near-free lines (D-023), the rule for one-off B2B buyers (D-019), and the move from the fixed period (data ends 15 Sep 2026) to a monthly refresh.
+- **Sales promotion (2.23, owner 27 Nov 2026):** trading items billed at Rs 0-3 are promotion (stock out, not sold, not in the reorder forecast); Sundry Customer's Rs 1 bills stay sales. The owner's B2B party master classifies 184 customers as B2B outright; 159 customers (Rs 1.15 Cr) are left for the owner in `reports/unclassified_customers_2026-11-27.xlsx`.
+- **Not decided yet:** the rule for one-off B2B buyers (D-019), and the move from the fixed period (data ends 15 Sep 2026) to a monthly refresh.
 
 ## Agent runner (schema 2.16, Phase 7, 2026-11-10)
 `warehouse/agents/` (`python dw.py agents run all`, after a successful build). Preconditions: the latest `meta.transform_run` SUCCEEDED and no failed ERROR check; every setting a rule names exists and is a number. Each agent (STOCK, OPERATIONS) writes one `insight.model_run` (parameters = the settings used, `data_as_of_date` = the build's period end) and its alerts in one transaction (FAILED and nothing else on any error). A rule whose process has no data for the latest month (`mart.v_data_coverage` = NONE) is skipped and named in the run notes.
