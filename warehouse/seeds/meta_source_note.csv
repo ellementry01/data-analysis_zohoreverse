@@ -22,7 +22,7 @@ ERP_RETAIL_RETURN,6,COVERAGE,CONTACTNAME,"FY25-26 file holds channels not seen l
 ERP_DOMESTIC_RETURN,1,COLUMN_MEANING,BILLNUM,Credit-note number; BILLDATE is the credit-note date used for net sales,BR-023,,ACTIVE
 ERP_DOMESTIC_RETURN,2,COLUMN_MEANING,RTNFROMCUST,List of goods-receipt numbers joined by ';' (one credit note can cover several receipts),BR-023,,ACTIVE
 ERP_DOMESTIC_RETURN,3,TRAP,RTNFROMCUSTDT,"Mix of real Excel dates and typed text 'dd/mm/yyyy;dd/mm/yyyy'; one date per receipt, and they can differ",BR-023,437 FY25-26 rows join different dates,ACTIVE
-ERP_DOMESTIC_RETURN,4,CONTENT,CONTACTNAME,KIRANAKART TECHNOLOGIES (4 branch names) = Blinkit sending back unsold stock,BR-012,,ACTIVE
+ERP_DOMESTIC_RETURN,4,CONTENT,CONTACTNAME,KIRANAKART TECHNOLOGIES (4 branch names) = Zepto sending back unsold stock (owner 26 Nov 2026; earlier taken for Blinkit). Blinkit is Blink Commerce Pvt. Ltd.,BR-012,,ACTIVE
 ERP_DOMESTIC_RETURN,5,CONTENT,CONTACTNAME,'DILEEP ESSENTIALS INC' appears once; classification open,,Issue log,ACTIVE
 ERP_STOCK_TRANSFER_OUT,1,TRAP,PRODTRANSQTY,Quantities are negative; stored positive with a direction,,,ACTIVE
 ERP_STOCK_TRANSFER_OUT,2,TRAP,DOCNUM,"No sending-location column: the sender is only in the document prefix (JPR/DC = Bagru, THA/IC = Thane FBA...)",,"21 prefixes, each 100% consistent with linked receipts",ACTIVE
