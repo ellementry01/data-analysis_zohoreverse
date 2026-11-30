@@ -40,7 +40,9 @@ IMPORTS = [("v_purchase_order_lines", "purchase_order_lines"),     # 2.4: every 
            ("v_reorder_data_quality", "reorder_data_quality"),
            # 2.20: Expand Stock Listing (company-wide usable / unusable / allocated stock) and Goods InTransit
            ("v_stock_status_latest", "stock_status_latest"),
-           ("v_goods_in_transit", "goods_in_transit")]
+           ("v_goods_in_transit", "goods_in_transit"),
+           # 2.24: stock held by Blinkit / Instamart (their daily reports); not ours, so never in the stock tiles
+           ("v_platform_stock_latest", "platform_stock_latest")]
 # The whole sales_segment expression (net_sales_daily, sales_orders_daily). 26 Nov 2026 (COO review fix 1): quick-commerce
 # partners are their net SALES (sale-or-return), not "returns"; franchise and shop-in-shop partners (2.15) get their own segments
 # instead of falling into "B2B - other".
@@ -179,7 +181,12 @@ def main() -> int:
          "expression": "SUM(closing_qty)", "filters": [], "time_column": "month_start_date", "semi_additive": True,
          "description": SRC + ". Sent minus returned minus sold since 1 Apr 2025. The partner's opening stock is unknown (G-028), "
                               "so this is not a stock count.",
-         "synonyms": ["stock at instamart", "instamart stock"], "format": "number", "higher_is_better": True},
+         "synonyms": ["instamart ledger balance", "sent not sold"], "format": "number", "higher_is_better": True},
+        {"name": "platform_stock_units", "label": "Stock held by Blinkit / Instamart (their report)", "dataset_id": ds("platform_stock_latest"),
+         "expression": "SUM(on_hand_qty)", "filters": [],
+         "description": SRC + ". Units the platforms hold (Blinkit feeder warehouses + dark stores, Instamart facilities), from "
+                              "their latest daily stock report. Not our stock: kept out of the stock tiles (owner, 30 Nov 2026).",
+         "synonyms": ["blinkit stock", "instamart stock", "platform stock", "stock at instamart"], "format": "number", "higher_is_better": True},
         {"name": "qc_sell_out_value", "label": "Quick-commerce sell-out value (consumer prices)", "dataset_id": ds("quick_commerce_sell_out_daily"),
          "expression": "SUM(selling_value)", "filters": [],
          "description": SRC + ". What consumers paid on the platform (Instamart reports GMV at MRP). Demand, never our revenue (BR-024).",

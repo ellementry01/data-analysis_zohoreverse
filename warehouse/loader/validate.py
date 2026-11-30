@@ -144,6 +144,9 @@ def parse_table(rows: list[list], contract: dict) -> Parsed:
         dup = sorted({h for h in present if present.count(h) > 1})
         missing = [h for h in expected if h not in present]
         extra = [h for h in present if h not in expected]
+        alt = contract.get("alternate_layout")         # a second, declared layout of the same export (e.g. another report view)
+        if alt and not dup and missing and set(missing) == set(alt["absent"]) and set(extra) <= set(alt.get("extra", [])):
+            missing, extra = [], []                    # absent columns load as empty; the declared extra columns are not loaded
         if dup or missing or extra:
             raise ContractError("columns differ from contract:"
                                 + (f"\n  missing: {missing}" if missing else "")
@@ -158,7 +161,7 @@ def parse_table(rows: list[list], contract: dict) -> Parsed:
         width = None
         pos_of = {h: i for i, h in named[:len(expected)]}
 
-    positions = [pos_of[h] for h in expected]
+    positions = [pos_of.get(h, 10**9) for h in expected]   # 10**9: a column the alternate layout lacks reads as empty
     records, rows_read, counter = [], 0, 0
     for r_idx in range(hr + 1, len(rows)):
         row = rows[r_idx]

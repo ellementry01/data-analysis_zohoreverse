@@ -5,7 +5,7 @@ alembic>=1.13
 psycopg[binary]>=3.2
 pydantic>=2.7
 pydantic-settings>=2.3
-pandas>=2.2
+pandas==2.2.3  # pinned 30 Nov 2026: Windows Smart App Control blocks pandas 3.1.1
 numpy>=1.26
 openpyxl>=3.1
 xlrd>=2.0

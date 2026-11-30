@@ -250,7 +250,8 @@ def evaluate(i: SkuInput, fc, s: Settings) -> SkuResult:
     after = fc.between(mlt, after_end)
     at_arrival = max(0.0, pos - during_mlt)
     needed = after - at_arrival
-    qty = max(moq, math.ceil(max(needed, 0.0)))
+    # Excel ROUNDUP to a whole unit, ignoring float noise: 146.0000000001 orders 146, not 147 (27 Nov 2026)
+    qty = max(moq, math.ceil(max(needed, 0.0) - 1e-9))
     next_month = fc.between(mlt, fc.offset_after_months(mlt, 1))
     cover = at_arrival / next_month if next_month > 0 else None
     r.stock_position, r.ideal_stock, r.reorder_point = pos, ideal, rop

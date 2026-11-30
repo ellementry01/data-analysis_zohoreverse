@@ -138,7 +138,8 @@ export default function ReorderPage() {
               <tbody className="divide-y divide-slate-100">
                 {rows.slice(0, 600).map((r) => (
                   <tr key={r.sku_code} onClick={() => setOpen(r.sku_code)} className="cursor-pointer hover:bg-brand-50">
-                    <td className="whitespace-nowrap px-3 py-1.5 font-mono text-xs">{r.sku_code}</td>
+                    <td className="whitespace-nowrap px-3 py-1.5 font-mono text-xs"><Link to={`${base}/reorder/sku/${encodeURIComponent(r.sku_code)}`} onClick={(e) => e.stopPropagation()}
+                      className="text-brand-700 hover:underline" title="Open the SKU dashboard">{r.sku_code}</Link></td>
                     <td className="max-w-[18rem] truncate px-3 py-1.5" title={r.product_name || ""}>{r.product_name}</td>
                     <td className="px-3 py-1.5">{r.grade || "–"}</td>
                     <td className="px-3 py-1.5">
@@ -168,7 +169,7 @@ export default function ReorderPage() {
 
       {tab === "dq" && <DataQuality wsId={ws.id} onOpen={(s) => setOpen(s)} />}
 
-      {open && <DetailModal wsId={ws.id} sku={open} onClose={() => setOpen(null)} />}
+      {open && <DetailModal wsId={ws.id} sku={open} skuLink={`${base}/reorder/sku/${encodeURIComponent(open)}`} onClose={() => setOpen(null)} />}
       {settingsOpen && <SettingsModal wsId={ws.id} value={d.settings} onClose={() => setSettingsOpen(false)} onSaved={() => { setSettingsOpen(false); t.reload(); }} />}
       <span className="hidden">{base}</span>
     </div>
@@ -240,12 +241,13 @@ function Step({ n, title, children }: { n: number; title: string; children: Reac
   );
 }
 
-function DetailModal({ wsId, sku, onClose }: { wsId: number; sku: string; onClose: () => void }) {
+function DetailModal({ wsId, sku, skuLink, onClose }: { wsId: number; sku: string; skuLink: string; onClose: () => void }) {
   const q = useAsync(() => api.get<Detail>(`/workspaces/${wsId}/reorder/${encodeURIComponent(sku)}`), [wsId, sku]);
   const d = q.data;
   const s = d?.steps;
   return (
-    <Modal open wide onClose={onClose} title={<span>{sku} <span className="font-normal text-slate-600">{d?.product_name}</span></span>} footer={<Button onClick={onClose}>Close</Button>}>
+    <Modal open wide onClose={onClose} title={<span>{sku} <span className="font-normal text-slate-600">{d?.product_name}</span></span>} footer={<><Link to={skuLink} className="inline-flex items-center gap-1.5 rounded-md border border-slate-300 bg-white px-3 py-1.5 text-sm font-medium text-slate-700 hover:bg-slate-50">Open SKU dashboard</Link>
+      <Button onClick={onClose}>Close</Button></>}>
       {q.error && <ErrorBox error={q.error} />}
       {(q.loading || !d) && !q.error && <Spinner />}
       {d && (

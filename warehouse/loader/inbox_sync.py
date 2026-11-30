@@ -29,7 +29,9 @@ MANIFEST_COLS = ["source", "file", "as_of", "sha256", "rows", "period", "origina
 ALLOWED = {"ERP_INVENTORY_SNAPSHOT", "ERP_PURCHASE_ORDER", "ERP_RETAIL_SALES", "ERP_DOMESTIC_SALES", "ERP_RETAIL_RETURN",
            "ERP_DOMESTIC_RETURN", "ERP_STOCK_TRANSFER_OUT", "ERP_STOCK_TRANSFER_IN", "ERP_ITEM_MASTER",
            "ERP_STOCK_LISTING", "ERP_GOODS_IN_TRANSIT", "ERP_PURCHASE_GRN", "ERP_ISSUE_TO_CHANNEL", "ERP_RECEIPT_FROM_CHANNEL",
-           "ERP_PENDING_PO", "ERP_PRODUCT_MASTER_LIST"}   # 2.20
+           "ERP_PENDING_PO", "ERP_PRODUCT_MASTER_LIST",   # 2.20
+           # quick-commerce portal downloads, converted to these contracts by loader.normalise_qc_portals (30 Nov 2026)
+           "BLINKIT_SALES", "BLINKIT_INVENTORY", "INSTAMART_SALES", "INSTAMART_INVENTORY"}
 # Sources the daily export only collects (sidecar says load=false, or no contract yet): kept under exports/_collected/<source>/,
 # never added to the manifest, so the loader is not stopped by a layout it does not know yet.
 COLLECT_ONLY = {"ERP_PURCHASE_ORDER", "ERP_ITEM_MASTER"}     # raw layouts differ from the hand-edited files their contracts were made from
@@ -120,15 +122,17 @@ def file_one(exports: Path, report: Path, meta: dict, known: set[str], dry_run: 
         rel = dest.relative_to(exports).as_posix()
     if dry_run:
         return f"would file as {rel}"
-    orig_dir = exports / "_originals" / f"expand_{meta['downloaded_at'][:10]}"
+    origin = meta.get("origin", "expand")          # "expand" (ERP export) or "portals" (Blinkit / Instamart, 30 Nov 2026)
+    orig_dir = exports / "_originals" / f"{origin}_{meta['downloaded_at'][:10]}"
     orig_dir.mkdir(parents=True, exist_ok=True)
     shutil.copy2(report, orig_dir / report.name)
     dest.parent.mkdir(parents=True, exist_ok=True)
     shutil.copy2(report, dest)
+    how = "daily Expand export" if origin == "expand" else "daily portal download, converted by loader.normalise_qc_portals"
     append_manifest(exports, {"source": meta["source"], "file": rel, "as_of": as_of, "sha256": sha, "rows": "", "period": period,
-                              "original": f"_originals/expand_{meta['downloaded_at'][:10]}/{report.name}",
-                              "note": f"daily Expand export, downloaded {meta['downloaded_at']}"
-                                      + ("; as-of assumed: the day it was downloaded" if as_of else "")})
+                              "original": f"_originals/{origin}_{meta['downloaded_at'][:10]}/{report.name}",
+                              "note": f"{how}, downloaded {meta['downloaded_at']}"
+                                      + ("; as-of assumed: the day it was downloaded" if as_of and origin == "expand" else "")})
     known.add(sha)
     return f"filed as {rel}"
 

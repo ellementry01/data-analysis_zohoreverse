@@ -92,12 +92,18 @@ def main(exports: Path) -> int:
     check("dispatch RTO deliveries", w["Status"].isin(["RTO Delivered", "isRTOInitiated"]).sum(),
           sql("SELECT count(*) FROM core.fact_shipment WHERE is_rto")[0][0], 0)
 
-    # ---- platform sell-out (demand)
-    i = pd.concat((pd.read_excel(f, sheet_name="Sales Report") for f in files(exports, "INSTAMART_SALES")), ignore_index=True)
-    i = i[inside(pd.to_datetime(i["ORDERED_DATE"])) & i["STORE_ID"].notna()]
+    # ---- platform sell-out (demand). The daily portal files overlap (30 Nov 2026: Blinkit's last 7 days, Instamart's month so
+    # far), so, as in staging, the latest file wins: per order day for Instamart, per order and item for Blinkit.
+    i = pd.concat((pd.read_excel(f, sheet_name="Sales Report").assign(_file=n) for n, f in enumerate(files(exports, "INSTAMART_SALES"))),
+                  ignore_index=True)
+    i["_day"] = pd.to_datetime(i["ORDERED_DATE"])
+    i = i[i["_file"] == i.groupby(i["_day"].dt.date)["_file"].transform("max")]
+    i = i[inside(i["_day"]) & i["STORE_ID"].notna()]
     check("Instamart units sold in period", num(i["UNITS_SOLD"]).sum(),
           sql("SELECT coalesce(sum(units_sold), 0) FROM core.fact_partner_sellout WHERE source_name = 'INSTAMART_SALES'")[0][0])
-    b = pd.concat((pd.read_excel(f, sheet_name="Sheet1", dtype=str) for f in files(exports, "BLINKIT_SALES")), ignore_index=True)
+    b = pd.concat((pd.read_excel(f, sheet_name="Sheet1", dtype=str).assign(_file=n) for n, f in enumerate(files(exports, "BLINKIT_SALES"))),
+                  ignore_index=True)
+    b = b[b["_file"] == b.groupby([b["Order Id"].str.strip(), b["Item Id"].str.strip()])["_file"].transform("max")]
     b = b[inside(pd.to_datetime(b["Order Date"])) & (b["Order Status"].str.upper().str.strip() == "DELIVERED")]
     check("Blinkit delivered units in period", num(b["Quantity"]).sum(),
           sql("SELECT coalesce(sum(units_sold), 0) FROM core.fact_partner_sellout WHERE source_name = 'BLINKIT_SALES'")[0][0])
