@@ -167,3 +167,13 @@ def test_projection_marks_order_and_arrival_and_never_goes_negative():
     after = [x for x in p["points"] if x["day"] >= 60]
     assert all(x["with_order"] > x["without_order"] for x in after[:3])
     assert p["ideal_stock"] == r.ideal_stock and p["reorder_point"] == r.reorder_point
+
+
+def test_order_quantity_rounds_up_like_excel_ignoring_float_noise():
+    # needed = 4 months after arrival (5 x 30 = 150 units, plus float noise) - 0 at arrival: Excel's ROUNDUP orders 150, not 151
+    fc = rc.MonthListForecast([0.1, 0.1] + [150.00000000001 / 4] * 6)
+    r = rc.evaluate(sku(moq=10, mlt_days=60, warehouse_qty=0), fc, S)
+    assert r.needed == pytest.approx(150) and r.needed > 150
+    assert r.suggested_qty == 150
+    fc = rc.MonthListForecast([0.1, 0.1] + [150.4 / 4] * 6)
+    assert rc.evaluate(sku(moq=10, mlt_days=60, warehouse_qty=0), fc, S).suggested_qty == 151

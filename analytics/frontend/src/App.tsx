@@ -18,6 +18,7 @@ import HistoryPage from "./pages/HistoryPage";
 import MemoryPage from "./pages/MemoryPage";
 import AlertsPage from "./pages/AlertsPage";
 import ReorderPage from "./pages/ReorderPage";
+import ReorderSkuPage from "./pages/ReorderSkuPage";
 import HelpPage from "./pages/HelpPage";
 import DataIssuesPage from "./pages/DataIssuesPage";
 import SettingsPage from "./pages/SettingsPage";
@@ -40,6 +41,7 @@ export default function App() {
         <Route path="reports/:reportId" element={<ReportEditor />} />
         <Route path="dashboards" element={<DashboardsPage />} />
         <Route path="reorder" element={<ReorderPage />} />
+        <Route path="reorder/sku/:sku" element={<ReorderSkuPage />} />
         <Route path="dashboards/:dashId" element={<DashboardView />} />
         <Route path="ask" element={<AskPage />} />
         <Route path="ask/:convId" element={<AskPage />} />

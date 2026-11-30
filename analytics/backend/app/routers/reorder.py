@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session
 from .. import models as m
 from ..db import get_session
 from ..deps import admin, current_user, viewer
-from ..services import audit, reorder as svc
+from ..services import audit, reorder as svc, reorder_sku as sku_svc
 from ..services.catalog import load_catalog
 
 router = APIRouter(prefix="/api/workspaces/{ws_id}/reorder", tags=["reorder"])
@@ -68,6 +68,31 @@ def save_reorder_settings(body: SettingsIn, ws: m.Workspace = Depends(admin), db
 def reorder_export(ws: m.Workspace = Depends(viewer), db: Session = Depends(get_session)):
     return Response(svc.export_csv(_cat(db, ws), db, ws.id), media_type="text/csv",
                     headers={"Content-Disposition": 'attachment; filename="reorder-list.csv"'})
+
+
+class SkuViewIn(BaseModel):
+    """Settings and what-if values of the single-SKU dashboard; they change only the view, nothing is saved."""
+    model_config = ConfigDict(extra="forbid")
+    settings: dict[str, float | int | str | None] = {}
+    overrides: dict[str, float | int | str | None] = {}
+
+
+@router.post("/sku-index")
+def reorder_sku_index(body: SkuViewIn, ws: m.Workspace = Depends(viewer), db: Session = Depends(get_session)):
+    try:
+        return sku_svc.index(_cat(db, ws), db, ws.id, body.settings)
+    except svc.ReorderInputError as e:
+        raise HTTPException(422, str(e)) from e
+
+
+@router.post("/sku-view/{sku_code}")
+def reorder_sku_view(sku_code: str, body: SkuViewIn, ws: m.Workspace = Depends(viewer), db: Session = Depends(get_session)):
+    try:
+        return sku_svc.view(_cat(db, ws), db, ws.id, sku_code, body.settings, body.overrides)
+    except svc.ReorderInputError as e:
+        raise HTTPException(422, str(e)) from e
+    except LookupError as e:
+        raise HTTPException(404, str(e)) from e
 
 
 @router.get("/{sku_code}")
