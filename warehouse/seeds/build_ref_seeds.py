@@ -73,14 +73,26 @@ loc("BLINKIT_MUM_M10","27 Blinkit - Mumbai M10","Blinkit Mumbai M10 Feeder","QC_
     "ERP location; Blinkit report 'Mumbai M10 - Feeder'; transfer prefix M10/STK","Same question as Pune P2")
 loc("BLINKIT_FARUKHNAGAR_SR",None,"Blinkit Farukhnagar SR","QC_FEEDER_WAREHOUSE","BLINKIT","06","Farukhnagar",True,True,"BLINKIT",True,False,None,
     "Only in Blinkit inventory report (not an ERP location)","")
+# Blinkit feeder warehouses in the PartnersBiz Stock on Hand download (30 Nov 2026); not ERP locations
+BLINKIT_FEEDERS = [("Ahmedabad A2 - Feeder Warehouse","BLINKIT_AHM_A2","24","Ahmedabad"),("Bengaluru B5 - Feeder Warehouse","BLINKIT_BLR_B5","29","Bengaluru"),
+ ("Faridabad - Feeder Warehouse","BLINKIT_FARIDABAD","06","Faridabad"),("Hyderabad H3 - Feeder Warehouse","BLINKIT_HYD_H3","36","Hyderabad"),
+ ("Jaipur J3 - Feeder Warehouse","BLINKIT_JAI_J3","08","Jaipur"),("Kolkata K6 - Feeder Warehouse","BLINKIT_KOL_K6","19","Kolkata"),
+ ("Kundli - Feeder Warehouse","BLINKIT_KUNDLI","06","Kundli"),("Mumbai M12 - Feeder Warehouse","BLINKIT_MUM_M12","27","Mumbai"),
+ ("Nagpur N1 - Feeder Warehouse","BLINKIT_NAG_N1","27","Nagpur"),("Pune P3 - Feeder Warehouse","BLINKIT_PUNE_P3","27","Pune"),
+ ("Rajpura R2 - Feeder Warehouse","BLINKIT_RAJPURA_R2","03","Rajpura"),("Super Store Lucknow L4 - Warehouse","BLINKIT_LKO_L4","09","Lucknow"),
+ ("Surat S1 - Feeder Warehouse","BLINKIT_SURAT_S1","24","Surat"),("Visakhapatnam V1 - Feeder Warehouse","BLINKIT_VIZ_V1","37","Visakhapatnam")]
+for fac,code,gst,city in BLINKIT_FEEDERS:
+    loc(code,None,"Blinkit "+fac.replace(" - Feeder Warehouse"," Feeder").replace(" - Warehouse",""),"QC_FEEDER_WAREHOUSE","BLINKIT",gst,city,True,True,"BLINKIT",True,False,None,
+        "Only in Blinkit's PartnersBiz stock report (not an ERP location)","")
 # Instamart facilities
 im = [("HYD IM2","HYDERABAD"),("MUM IM3","MUMBAI"),("DLHY GGNFC5","GURGAON"),("CHN ECOM","CHENNAI"),("CHE AMB IM2","CHENNAI"),("KOL IM2","KOLKATA"),
  ("BLR IM1","BANGALORE"),("AHM DELHIVERY","AHMEDABAD"),("MUM FC22","MUMBAI"),("HYD IM5","HYDERABAD"),("GOA IM1","CENTRAL GOA"),("VIZ IM1","VIZAG"),
  ("HYD IM1","HYDERABAD"),("DLHY GGNFC9","DELHI"),("BLR IM4","BANGALORE"),("CHD IM2","CHANDIGARH"),("PUN DELHIVERY","PUNE"),("NOI IM1","NOIDA"),
  ("GAU IM1","GUWAHATI"),("CBE IM1 TEMP","COIMBATORE"),("JAI IM1","JAIPUR"),("KOC IM1","KOCHI"),("BLR DHL","BANGALORE_2"),("BLR ECOM2","BANGALORE"),
- ("PUNE IM2 TEMP","PUNE"),("KOLKATA ECOM","KOLKATA"),("MUM IM1","MUMBAI"),("BLR IM3","BANGALORE"),("HYD IM4","HYDERABAD")]
+ ("PUNE IM2 TEMP","PUNE"),("KOLKATA ECOM","KOLKATA"),("MUM IM1","MUMBAI"),("BLR IM3","BANGALORE"),("HYD IM4","HYDERABAD"),
+ ("CBE IM3","COIMBATORE"),("KOC IM2","KOCHI"),("NAG IM1","NAGPUR")]   # last 3: Supply Portal stock file, 30 Nov 2026
 city_state = {"HYDERABAD":"36","MUMBAI":"27","GURGAON":"06","CHENNAI":"33","KOLKATA":"19","BANGALORE":"29","BANGALORE_2":"29","AHMEDABAD":"24",
- "CENTRAL GOA":"30","VIZAG":"37","DELHI":"07","CHANDIGARH":"04","PUNE":"27","NOIDA":"09","GUWAHATI":"18","COIMBATORE":"33","JAIPUR":"08","KOCHI":"32"}
+ "CENTRAL GOA":"30","VIZAG":"37","DELHI":"07","CHANDIGARH":"04","PUNE":"27","NOIDA":"09","GUWAHATI":"18","COIMBATORE":"33","JAIPUR":"08","KOCHI":"32","NAGPUR":"27"}
 for fac,city in im:
     code = "IM_" + fac.replace(" ","_").upper()
     loc(code,None,"Instamart "+fac,"QC_PLATFORM_FACILITY","INSTAMART",city_state[city],city.title().replace("_2"," 2"),True,True,"INSTAMART",True,False,None,
@@ -168,7 +180,7 @@ for v,c in longmap.items():
         LA.append(("ERP_RETAIL_RETURN","CONTACTNAME",v,c,False,"Return received back at this location (business confirmed for FBA)"))
 UNRESOLVED.append(("ERP_RETAIL_RETURN","CONTACTNAME","Dileep Essentials Pvt Ltd Jaipur Store","FY25-26 retail returns, 7 returns, prefix JPR2","Which location is 'Jaipur Store'? (Meeraki? C-Scheme?)"))
 UNRESOLVED.append(("ERP_RETAIL_RETURN","CONTACTNAME","Dileep Essentials Pvt Ltd Lucknow","FY25-26 retail returns","Is this '09 DEPL - Lucknow' or the Lucknow FBA (LKO1)?"))
-for f,c in [("Pune P2 - Feeder","BLINKIT_PUNE_P2"),("Mumbai M10 - Feeder","BLINKIT_MUM_M10"),("Farukhnagar - SR","BLINKIT_FARUKHNAGAR_SR")]:
+for f,c in [("Pune P2 - Feeder","BLINKIT_PUNE_P2"),("Mumbai M10 - Feeder","BLINKIT_MUM_M10"),("Farukhnagar - SR","BLINKIT_FARUKHNAGAR_SR")] + [(f,c) for f,c,_,_ in BLINKIT_FEEDERS]:
     LA.append(("BLINKIT_INVENTORY","Warehouse Facility Name",f,c,False,"Blinkit facility name; matches ERP Blinkit location code where one exists"))
 for fac,city in im: LA.append(("INSTAMART_INVENTORY","FacilityName",fac,"IM_"+fac.replace(" ","_").upper(),False,"Instamart facility"))
 LA.append(("WMS_DISPATCH","Order Serving Location","Warehouse","BAGRU_WH",True,"Business confirmed: all B2C dispatch is from Bagru"))

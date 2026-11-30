@@ -164,7 +164,8 @@ SELECT 'ERP_INVENTORY_SNAPSHOT'::VARCHAR(60) AS source_name, r.batch_id, b.as_of
        nullif(btrim(r.prod_category), '') AS category, r.qty AS on_hand_raw
 FROM raw.erp_inventory_snapshot r JOIN b ON b.batch_id = r.batch_id
 UNION ALL
-SELECT 'BLINKIT_INVENTORY', r.batch_id, b.as_of_date, btrim(r.warehouse_facility_name), r.sku, stg.sku(r.sku),
+SELECT 'BLINKIT_INVENTORY', r.batch_id, b.as_of_date, btrim(r.warehouse_facility_name),
+       coalesce(nullif(btrim(r.sku), ''), 'BLINKIT:' || btrim(r.item_id)), stg.sku(r.sku),   -- no SKU yet: the platform id (2.24)
        coalesce(stg.num(r.total_sellable), 0) + coalesce(stg.num(r.total_unsellable), 0),
        stg.num(r.total_sellable),                 -- = warehouse + in-between + darkstore (verified)
        stg.num(r.total_unsellable), stg.num(r.in_between), stg.num(r.incoming_scheduled_inventory),
@@ -172,7 +173,8 @@ SELECT 'BLINKIT_INVENTORY', r.batch_id, b.as_of_date, btrim(r.warehouse_facility
        stg.num(r.net_scheduled_inventory), NULL, r.item_name, NULL, NULL, NULL, r.total_sellable
 FROM raw.blinkit_inventory r JOIN b ON b.batch_id = r.batch_id
 UNION ALL
-SELECT 'INSTAMART_INVENTORY', r.batch_id, b.as_of_date, btrim(r.facilityname), r.elle_sku, stg.sku(r.elle_sku),
+SELECT 'INSTAMART_INVENTORY', r.batch_id, b.as_of_date, btrim(r.facilityname),
+       coalesce(nullif(btrim(r.elle_sku), ''), 'INSTAMART:' || btrim(r.skucode)), stg.sku(r.elle_sku),   -- 2.24
        stg.num(r.warehouseqtyavailable), stg.num(r.warehouseqtyavailable), NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL,
        r.skudescription, NULL, NULL, NULL, r.warehouseqtyavailable
 FROM raw.instamart_inventory r JOIN b ON b.batch_id = r.batch_id;

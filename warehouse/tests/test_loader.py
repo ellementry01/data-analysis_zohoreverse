@@ -173,6 +173,25 @@ def test_empty_extra_sheets_allowed(tmp_path):
     parse(read_workbook(f), load_contract("ERP_STOCK_TRANSFER_OUT"))
 
 
+def _stock_listing(tmp_path, drop: set, add: list):
+    c = load_contract("ERP_STOCK_LISTING")
+    headers = [x["header"] for x in c["columns"] if x["header"] not in drop] + add
+    return make_xlsx(tmp_path / "sl.xlsx", headers, [["SKU1" if h == "Product Num" else "5" for h in headers]], sheet="Sheet1")
+
+
+def test_stock_listing_without_item_view_is_accepted(tmp_path):
+    # 30 Nov 2026: the 'Without Item' report view lacks the declared columns (they load as empty) and adds one that is skipped
+    alt = load_contract("ERP_STOCK_LISTING")["alternate_layout"]
+    _, p = parse(read_workbook(_stock_listing(tmp_path, set(alt["absent"]), alt["extra"])), load_contract("ERP_STOCK_LISTING"))
+    row = dict(zip(p.columns, p.records[0][1:]))
+    assert row["product_num"] == "SKU1" and row["usable_stock"] == "5" and row["qtyinhand"] is None
+
+
+def test_stock_listing_missing_only_some_columns_is_rejected(tmp_path):
+    with pytest.raises(ContractError, match="missing"):
+        parse(read_workbook(_stock_listing(tmp_path, {"QTYINHAND"}, [])), load_contract("ERP_STOCK_LISTING"))
+
+
 def _instamart(tmp_path, counter):
     c = load_contract("INSTAMART_SALES")
     headers = [None] + [x["header"] for x in c["columns"]]

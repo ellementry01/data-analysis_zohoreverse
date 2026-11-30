@@ -46,7 +46,8 @@ CREATE OR REPLACE VIEW mart.v_stock_position_latest AS
 WITH sor AS (
     SELECT l.location_key, CASE l.inventory_system_of_record WHEN 'ERP' THEN 'ERP_INVENTORY_SNAPSHOT'
            WHEN 'BLINKIT' THEN 'BLINKIT_INVENTORY' WHEN 'INSTAMART' THEN 'INSTAMART_INVENTORY' END AS source_name
-    FROM core.dim_location l WHERE l.is_stock_holding AND NOT l.is_unknown_member),
+    FROM core.dim_location l WHERE l.is_stock_holding AND NOT l.is_unknown_member
+      AND l.location_type NOT IN ('QC_FEEDER_WAREHOUSE', 'QC_PLATFORM_FACILITY')),   -- 2.24 (owner, 30 Nov): platform stock is not ours: mart.v_platform_stock_latest
 latest AS (SELECT source_name, max(snapshot_date_key) AS snapshot_date_key FROM core.fact_inventory_snapshot GROUP BY source_name),
 snap AS (
     SELECT s.location_key, s.product_key, sum(s.on_hand_qty) AS on_hand_qty, sum(coalesce(s.sellable_qty, s.on_hand_qty)) AS sellable_qty,
@@ -75,6 +76,27 @@ FROM (SELECT * FROM snap UNION ALL SELECT * FROM ledger) x
 JOIN core.dim_location l ON l.location_key = x.location_key
 JOIN core.dim_product p ON p.product_key = x.product_key
 JOIN core.dim_date d ON d.date_key = x.as_of_date_key;
+
+-- 2.24 (owner, 30 Nov 2026): stock the quick-commerce platforms hold (Blinkit feeder warehouses + dark stores, Instamart
+-- facilities), from their own daily reports. Kept OUT of v_stock_position_latest and the stock tiles (it is not our stock),
+-- shown on its own. Items the platform lists without one of our SKUs keep the platform id (BLINKIT:<id> / INSTAMART:<id>).
+CREATE OR REPLACE VIEW mart.v_platform_stock_latest AS
+WITH latest AS (SELECT source_name, max(snapshot_date_key) AS snapshot_date_key FROM core.fact_inventory_snapshot
+                WHERE source_name IN ('BLINKIT_INVENTORY', 'INSTAMART_INVENTORY') GROUP BY source_name)
+SELECT CASE s.source_name WHEN 'BLINKIT_INVENTORY' THEN 'Blinkit' ELSE 'Instamart' END AS platform,
+       l.location_code, l.location_name, l.location_type, l.city,
+       CASE WHEN p.is_unknown_member THEN s.source_sku_code ELSE p.sku_code END AS sku_code,
+       CASE WHEN p.is_unknown_member THEN 'Not matched to our SKU' ELSE p.product_name END AS product_name,
+       p.item_type, p.lifecycle_status, coalesce(p.category, 'Uncategorised')::VARCHAR(100) AS category_label,
+       sum(s.on_hand_qty) AS on_hand_qty, sum(coalesce(s.sellable_qty, s.on_hand_qty)) AS sellable_qty,
+       p.current_cost AS unit_cost, sum(s.on_hand_qty) * nullif(p.current_cost, 0) AS stock_value_cost,
+       sum(s.on_hand_qty) * nullif(p.current_mrp, 0) AS stock_value_mrp, d.calendar_date AS as_of_date
+FROM core.fact_inventory_snapshot s
+JOIN latest lt ON lt.source_name = s.source_name AND lt.snapshot_date_key = s.snapshot_date_key
+JOIN core.dim_location l ON l.location_key = s.location_key
+JOIN core.dim_product p ON p.product_key = s.product_key
+JOIN core.dim_date d ON d.date_key = s.snapshot_date_key
+GROUP BY 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 13, p.current_mrp, d.calendar_date;
 
 -- Transfers sent but not yet received (OUT line with no IN line for the same document and SKU).
 -- 2.4: shipments to Amazon FBA are received by Amazon, which never posts an ERP inward entry (G-007). They are split
@@ -314,7 +336,8 @@ FROM core.fact_inventory_snapshot s
 JOIN core.dim_location l ON l.location_key = s.location_key
 JOIN core.dim_product p ON p.product_key = s.product_key
 JOIN core.dim_date d ON d.date_key = s.snapshot_date_key
-WHERE NOT l.is_unknown_member AND l.inventory_system_of_record = CASE s.source_name WHEN 'ERP_INVENTORY_SNAPSHOT' THEN 'ERP'
+WHERE NOT l.is_unknown_member AND l.location_type NOT IN ('QC_FEEDER_WAREHOUSE', 'QC_PLATFORM_FACILITY')   -- 2.24: platform stock has its own view
+  AND l.inventory_system_of_record = CASE s.source_name WHEN 'ERP_INVENTORY_SNAPSHOT' THEN 'ERP'
           WHEN 'BLINKIT_INVENTORY' THEN 'BLINKIT' WHEN 'INSTAMART_INVENTORY' THEN 'INSTAMART' END
 GROUP BY d.calendar_date, d.month_start_date, l.location_code, l.location_name, l.location_type, l.is_sellable_stock, p.sku_code,
          p.product_name, p.item_type, p.lifecycle_status, p.category, p.current_mrp, s.source_name, p.current_cost;

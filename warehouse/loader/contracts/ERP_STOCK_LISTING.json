@@ -243,5 +243,39 @@
   ],
   "business_date": null,
   "as_of_required": true,
-  "note": "Dynamic Report 310 Stock Listing Details, Consolidated, all channels: company-wide stock per product (QTYINHAND = the Inventory Position total), embedded pictures removed by the export"
+  "note": "Dynamic Report 310 Stock Listing Details, Consolidated, all channels: company-wide stock per product (QTYINHAND = the Inventory Position total), embedded pictures removed by the export",
+  "alternate_layout": {
+    "name": "Report view 'Without Item'",
+    "absent": [
+      "ATTACHPHYPATHIMAGE10",
+      "Product Type",
+      "ITEMBATCHNUM",
+      "ITEMSTOCKQTY",
+      "ITEMCOLOR",
+      "ITEMSIZE",
+      "PRODCONDITIONNAME",
+      "PRODFITNAME",
+      "ITEMUDF1",
+      "ITEMUDF2",
+      "ITEMUDF3",
+      "ITEMUDF4",
+      "ITEMUDF5",
+      "ITEMUDF6",
+      "ITEMUDF7",
+      "ITEMUDF8",
+      "Item Weight",
+      "TOTALPORECEIVABLE",
+      "ALLOCATEDFROMPO",
+      "AVAILABLETOALLOCATEFROMPO",
+      "STOREQTY",
+      "RETAILSALESPRICESP",
+      "PRODUCTSIZE",
+      "QTYINHAND",
+      "CLOSEVALUE",
+      "AVGRATE"
+    ],
+    "extra": [
+      "Un Usable Store Qty"
+    ]
+  }
 }

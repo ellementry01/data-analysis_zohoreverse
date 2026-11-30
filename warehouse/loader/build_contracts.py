@@ -46,6 +46,18 @@ def table_columns(headers: list[str]) -> list[dict]:
     return cols
 
 
+# Stock Listing in the report view "Without Item" (30 Nov 2026): since ~27 Nov the Standard view lists every product per
+# store with a photo (152,535 rows) and Expand no longer finishes its Excel; "Without Item" is one row per product, no photo.
+# These columns are absent from it (they load as empty); 'Un Usable Store Qty' is new there and is not loaded.
+STOCK_LISTING_WITHOUT_ITEM = {
+    "name": "Report view 'Without Item'",
+    "absent": ["ATTACHPHYPATHIMAGE10", "Product Type", "ITEMBATCHNUM", "ITEMSTOCKQTY", "ITEMCOLOR", "ITEMSIZE", "PRODCONDITIONNAME",
+               "PRODFITNAME", "ITEMUDF1", "ITEMUDF2", "ITEMUDF3", "ITEMUDF4", "ITEMUDF5", "ITEMUDF6", "ITEMUDF7", "ITEMUDF8",
+               "Item Weight", "TOTALPORECEIVABLE", "ALLOCATEDFROMPO", "AVAILABLETOALLOCATEFROMPO", "STOREQTY", "RETAILSALESPRICESP",
+               "PRODUCTSIZE", "QTYINHAND", "CLOSEVALUE", "AVGRATE"],
+    "extra": ["Un Usable Store Qty"],
+}
+
 # source -> (sample file, sheet selector, other-sheets policy, business date, as-of required, extra)
 SPEC = {
     "ERP_RETAIL_SALES":       ("Retail_Sales_01-04-2026_to_15-09-2026.xlsx", {"name": "Sheet1"}, "must_be_empty",
@@ -79,7 +91,8 @@ SPEC = {
     # Daily Expand export (expand-data-sync), raw Dynamic Reports as Expand gives them; verified on the files of 25 Nov 2026.
     "ERP_STOCK_LISTING":      ("ERP_STOCK_LISTING__2026-11-25__e5a12e70.xlsx", {"name": "Sheet1"}, "must_be_empty", None, True,
                                {"note": "Dynamic Report 310 Stock Listing Details, Consolidated, all channels: company-wide stock per "
-                                        "product (QTYINHAND = the Inventory Position total), embedded pictures removed by the export"}),
+                                        "product (QTYINHAND = the Inventory Position total), embedded pictures removed by the export",
+                                "alternate_layout": STOCK_LISTING_WITHOUT_ITEM}),
     "ERP_GOODS_IN_TRANSIT":   ("ERP_GOODS_IN_TRANSIT__2026-11-25__f3fd0aba.xlsx", {"name": "Sheet1"}, "must_be_empty", None, True,
                                {"note": "Dynamic Report 268 Goods InTransit: issue documents not yet received, per product"}),
     "ERP_PURCHASE_GRN":       ("ERP_PURCHASE_GRN__2026-04-01_2026-11-24__2343ab89.xlsx", {"name": "Sheet1"}, "must_be_empty",
@@ -128,6 +141,8 @@ def build(sample_dir: Path, only: set[str] | None = None) -> None:
             contract["ignored_sheets_note"] = extra["ignored_sheets_note"]
         if "note" in extra:
             contract["note"] = extra["note"]
+        if "alternate_layout" in extra:
+            contract["alternate_layout"] = extra["alternate_layout"]
         write(contract)
     if only:
         unknown = only - set(SPEC)
