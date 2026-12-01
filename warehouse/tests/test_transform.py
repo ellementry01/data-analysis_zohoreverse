@@ -73,10 +73,23 @@ def test_reconciliation_gate_catches_duplication(tmp_path):
     assert r.returncode == 1 and "sales_rows_reconcile" in r.stderr
 
 
+def unlisted_domestic_name():
+    """A domestic customer the business has not listed and that never appears on a retail bill.
+    Chosen from the data, because names get listed as the owner answers (e.g. one test name became B2B in 2.23)."""
+    rows = q("SELECT min(d.contact_name) FROM stg.domestic_sales d "
+             "WHERE d.contact_name IS NOT NULL "
+             "AND NOT EXISTS (SELECT 1 FROM ref.partner_list l WHERE l.partner_name = d.contact_name AND l.partner_role = 'CUSTOMER') "
+             "AND NOT EXISTS (SELECT 1 FROM stg.retail_sales r WHERE r.contact_name = d.contact_name) "
+             "AND NOT EXISTS (SELECT 1 FROM stg.retail_return r WHERE r.contact_name = d.contact_name)")
+    assert rows[0][0] is not None, "every domestic name is listed: nothing left to test the safety switch with"
+    return rows[0][0]
+
+
 def test_safety_switch_keeps_unlisted_domestic_names_unclassified():
+    name = unlisted_domestic_name()
     rows = dict(q("SELECT partner_name, partner_type FROM core.dim_partner WHERE partner_role = 'CUSTOMER' "
-                  "AND partner_name IN ('Shoppers Stop Limited', 'Ayush Baid', 'Dileep Crafts Private Limited', 'Shopify_Customer')"))
-    assert rows["Ayush Baid"] == "UNCLASSIFIED"
+                  "AND partner_name IN ('Shoppers Stop Limited', %s, 'Dileep Crafts Private Limited', 'Shopify_Customer')", name))
+    assert rows[name] == "UNCLASSIFIED"
     assert rows["Shoppers Stop Limited"] == "SIS_PARTNER"                   # listed from the store status sheet (BR-035)
     assert rows["Dileep Crafts Private Limited"] == "GROUP_EXPORT"          # listed (BR-007)
     assert rows["Shopify_Customer"] == "D2C_CHANNEL_ACCOUNT"                # retail default, always applies (BR-005)
@@ -88,7 +101,8 @@ def test_when_list_is_complete_elimination_applies_and_employee_stock_moves_to_h
     setting("partner_list_complete", "true")
     try:
         assert run().returncode == 0
-        assert q("SELECT partner_type FROM core.dim_partner WHERE partner_name = 'Ayush Baid' AND partner_role = 'CUSTOMER'")[0][0] == "EMPLOYEE"
+        name = unlisted_domestic_name()
+        assert q("SELECT partner_type FROM core.dim_partner WHERE partner_name = %s AND partner_role = 'CUSTOMER'", name)[0][0] == "EMPLOYEE"
         n = q("SELECT count(*) FROM core.fact_stock_movement m JOIN core.dim_location l USING (location_key) "
               "WHERE l.location_code = 'EMPLOYEE_EXHIBITION'")[0][0]
         assert n > 0                                                       # BR-029
