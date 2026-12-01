@@ -122,21 +122,27 @@ GROUP BY 1, 2, 3, 4, p.current_cost, d.calendar_date;
 CREATE OR REPLACE VIEW mart.v_amazon_fba_stock_check AS
 WITH day AS (SELECT max(ledger_date_key) AS k FROM core.fact_amazon_fba_ledger
              WHERE ledger_date_key < (SELECT max(ledger_date_key) FROM core.fact_amazon_fba_ledger)),
-amz AS (SELECT f.fulfilment_centre, CASE WHEN f.fulfilment_centre = 'XXXB' THEN 'SELLER_FLEX' ELSE 'FBA_' || f.fulfilment_centre END AS location_code,
+-- Amazon codes the ERP names differently (BOM7 = FBA_THANE, HYD3 = FBA_HYD, JPX1 = FBA_JAIPUR) come through the fact's
+-- location (ref.location_alias); several codes on one ERP location are listed together in fulfilment_centre.
+amz AS (SELECT string_agg(DISTINCT f.fulfilment_centre, ', ') AS fulfilment_centre,
+               CASE WHEN f.fulfilment_centre = 'XXXB' THEN 'SELLER_FLEX' WHEN f.location_key <> -1 THEN dl.location_code
+                    ELSE 'FBA_' || f.fulfilment_centre END AS location_code,
+               bool_or(f.fulfilment_centre = 'XXXB') AS is_flex,
                sum(f.ending_qty) FILTER (WHERE f.disposition = 'SELLABLE') AS amazon_sellable_qty,
                sum(f.ending_qty) FILTER (WHERE f.disposition <> 'SELLABLE') AS amazon_unsellable_qty,
                sum(f.ending_qty) AS amazon_total_qty
-        FROM core.fact_amazon_fba_ledger f WHERE f.ledger_date_key = (SELECT k FROM day) GROUP BY 1, 2),
+        FROM core.fact_amazon_fba_ledger f JOIN core.dim_location dl ON dl.location_key = f.location_key
+        WHERE f.ledger_date_key = (SELECT k FROM day) GROUP BY 2),
 erp AS (SELECT location_code, location_name, is_active, sum(on_hand_qty) AS erp_qty, max(as_of_date) AS erp_as_of_date
         FROM mart.v_stock_position_latest WHERE location_type = 'AMAZON_FBA' GROUP BY 1, 2, 3)
 SELECT coalesce(a.location_code, e.location_code)::VARCHAR(40) AS location_code,
        coalesce(a.fulfilment_centre, substr(e.location_code, 5))::VARCHAR(20) AS fulfilment_centre, e.location_name, e.is_active,
        coalesce(a.amazon_sellable_qty, 0) AS amazon_sellable_qty, coalesce(a.amazon_unsellable_qty, 0) AS amazon_unsellable_qty,
        coalesce(a.amazon_total_qty, 0) AS amazon_total_qty,
-       CASE WHEN a.fulfilment_centre = 'XXXB' THEN NULL ELSE coalesce(e.erp_qty, 0) END AS erp_qty,
-       CASE WHEN a.fulfilment_centre = 'XXXB' THEN NULL ELSE coalesce(a.amazon_total_qty, 0) - coalesce(e.erp_qty, 0) END AS difference_qty,
+       CASE WHEN a.is_flex THEN NULL ELSE coalesce(e.erp_qty, 0) END AS erp_qty,
+       CASE WHEN a.is_flex THEN NULL ELSE coalesce(a.amazon_total_qty, 0) - coalesce(e.erp_qty, 0) END AS difference_qty,
        (SELECT calendar_date FROM core.dim_date WHERE date_key = (SELECT k FROM day)) AS amazon_as_of_date, e.erp_as_of_date,
-       CASE WHEN a.fulfilment_centre = 'XXXB' THEN 'Seller Flex: our Bagru site (ERP counts it under Bagru)'
+       CASE WHEN a.is_flex THEN 'Seller Flex: our Bagru site (ERP counts it under Bagru)'
             WHEN e.location_code IS NULL THEN 'Amazon warehouse not in the ERP'
             WHEN a.location_code IS NULL THEN 'No Amazon stock reported' ELSE 'In both' END AS match_status
 FROM amz a FULL JOIN erp e ON e.location_code = a.location_code;

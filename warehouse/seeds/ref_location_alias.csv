@@ -201,6 +201,9 @@ INSTAMART_INVENTORY,FacilityName,CBE IM3,IM_CBE_IM3,false,Instamart facility,
 INSTAMART_INVENTORY,FacilityName,KOC IM2,IM_KOC_IM2,false,Instamart facility,
 INSTAMART_INVENTORY,FacilityName,NAG IM1,IM_NAG_IM1,false,Instamart facility,
 WMS_DISPATCH,Order Serving Location,Warehouse,BAGRU_WH,true,Business confirmed: all B2C dispatch is from Bagru,BR-017
+AMAZON_FBA_LEDGER,Location,BOM7,FBA_THANE,false,"Amazon shipments Dec 2025-Oct 2026 equal the ERP FBA sales at this location (2,383 vs 2,380)",BR-019
+AMAZON_FBA_LEDGER,Location,HYD3,FBA_HYD,false,"Amazon shipments Dec 2025-Oct 2026 equal the ERP FBA sales at this location (1,358 vs 1,355)",BR-019
+AMAZON_FBA_LEDGER,Location,JPX1,FBA_JAIPUR,false,Amazon shipments Dec 2025-Oct 2026 equal the ERP FBA sales at this location (23 vs 22),BR-019
 ERP_RETAIL_SALES,CHANNELNAME,08 Bagru Popup,POPUP_BAGRU,false,Exact ERP location name,
 ERP_RETAIL_SALES,CHANNELNAME,08 Jaipur - Meeraki,STORE_JPR_MEERAKI,false,Exact ERP location name,
 ERP_RETAIL_SALES,CHANNELNAME,07 Delhi - GK Store,STORE_DEL_GK,false,Exact ERP location name,

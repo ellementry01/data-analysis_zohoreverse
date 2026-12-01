@@ -184,6 +184,11 @@ for f,c in [("Pune P2 - Feeder","BLINKIT_PUNE_P2"),("Mumbai M10 - Feeder","BLINK
     LA.append(("BLINKIT_INVENTORY","Warehouse Facility Name",f,c,False,"Blinkit facility name; matches ERP Blinkit location code where one exists"))
 for fac,city in im: LA.append(("INSTAMART_INVENTORY","FacilityName",fac,"IM_"+fac.replace(" ","_").upper(),False,"Instamart facility"))
 LA.append(("WMS_DISPATCH","Order Serving Location","Warehouse","BAGRU_WH",True,"Business confirmed: all B2C dispatch is from Bagru"))
+# 2.26 (1 Dec 2026): Amazon warehouse codes in the FBA ledger whose ERP location has another name. Evidence: Amazon's
+# customer shipments Dec 2025-Oct 2026 per warehouse equal the ERP's Amazon FBA sales per location (BOM7 2,383 vs
+# FBA_THANE 2,380; HYD3 1,358 vs FBA_HYD 1,355; JPX1 23 vs FBA_JAIPUR 22). Every other code is FBA_<code> as it is.
+for fc,c,ev in [("BOM7","FBA_THANE","2,383 vs 2,380"),("HYD3","FBA_HYD","1,358 vs 1,355"),("JPX1","FBA_JAIPUR","23 vs 22")]:
+    LA.append(("AMAZON_FBA_LEDGER","Location",fc,c,False,f"Amazon shipments Dec 2025-Oct 2026 equal the ERP FBA sales at this location ({ev})"))
 
 # ---------------------------------------------------------------- TRANSFER PREFIXES (sending location of outward documents)
 PFX = [("AMD/DC","FBA_AMD2",24),("BOM/STK","FBA_BOM5",19),("FBA/STK","FBA_JAIPUR",4),("FBAHYD/STK","FBA_HYD",32),("FBAQ2/STK","FBA_PNQ2",9),
