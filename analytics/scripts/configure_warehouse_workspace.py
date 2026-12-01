@@ -47,7 +47,10 @@ IMPORTS = [("v_purchase_order_lines", "purchase_order_lines"),     # 2.4: every 
            ("v_amazon_fba_inventory_latest", "amazon_fba_inventory_latest"),
            ("v_amazon_fba_stock_check", "amazon_fba_stock_check"),
            # 2.27: sub-brand stock (DFAL, Amazon-only sub-brand): sellable but kept apart from Ellementry's stock tiles
-           ("v_sub_brand_stock_latest", "sub_brand_stock_latest")]
+           ("v_sub_brand_stock_latest", "sub_brand_stock_latest"),
+           # 2.29: the franchise stores' own Expand: their sell-out, and their stock count beside the stock we rebuild
+           ("v_franchise_sellout_daily", "franchise_sellout_daily"),
+           ("v_franchise_stock_check", "franchise_stock_check")]
 # The whole sales_segment expression (net_sales_daily, sales_orders_daily). 26 Nov 2026 (COO review fix 1): quick-commerce
 # partners are their net SALES (sale-or-return), not "returns"; franchise and shop-in-shop partners (2.15) get their own segments
 # instead of falling into "B2B - other".
@@ -197,6 +200,15 @@ def main() -> int:
          "description": SRC + ". Sellable units of Ellementry's sub-brand DFAL (sold only on Amazon; closed for now, will restart), "
                               "from the latest ERP stock report. Kept apart from Ellementry stock (owner, 1 Dec 2026).",
          "synonyms": ["dfal stock", "sub brand stock", "essential dfal"], "format": "number", "higher_is_better": True},
+        {"name": "franchise_units_sold", "label": "Franchise stores' sell-out (units, net of returns)", "dataset_id": ds("franchise_sellout_daily"),
+         "expression": "SUM(net_units)", "filters": [], "time_column": "calendar_date",
+         "description": SRC + ". What customers bought at the franchise stores, less what they brought back, from the stores' own "
+                              "Expand (2.29, owner 1 Dec 2026). Demand at the stores, never Ellementry revenue (BR-024).",
+         "synonyms": ["franchise sales", "franchise sell out", "rls sales", "store sell out"], "format": "number", "higher_is_better": True},
+        {"name": "franchise_sales_value", "label": "Franchise stores' sell-out value (excl. GST)", "dataset_id": ds("franchise_sellout_daily"),
+         "expression": "SUM(sales_value) - SUM(returns_value)", "filters": [], "time_column": "calendar_date",
+         "description": SRC + ". The franchise stores' bills to their customers, excl. GST, less returns (their own Expand, 2.29).",
+         "synonyms": ["franchise sales value", "franchise revenue at stores"], "format": "currency", "higher_is_better": True},
         {"name": "qc_sell_out_value", "label": "Quick-commerce sell-out value (consumer prices)", "dataset_id": ds("quick_commerce_sell_out_daily"),
          "expression": "SUM(selling_value)", "filters": [],
          "description": SRC + ". What consumers paid on the platform (Instamart reports GMV at MRP). Demand, never our revenue (BR-024).",

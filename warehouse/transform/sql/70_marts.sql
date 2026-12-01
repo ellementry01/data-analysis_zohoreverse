@@ -357,8 +357,53 @@ JOIN core.dim_date d ON d.date_key = so.order_date_key
 JOIN core.dim_channel c ON c.channel_key = so.channel_key
 JOIN core.dim_location l ON l.location_key = so.location_key
 JOIN core.dim_product p ON p.product_key = so.product_key
+WHERE so.source_name IN ('BLINKIT_SALES', 'INSTAMART_SALES')   -- 2.29: quick commerce only (app: quick_commerce_sell_out_daily)
 GROUP BY d.calendar_date, d.month_start_date, so.source_name, c.channel_name, so.city, l.location_name, p.sku_code, p.product_name,
          p.category, p.lifecycle_status;
+
+-- 2.29 (owner, 1 Dec 2026): franchise stores' sell-out from their own Expand: what customers bought at each store (and
+-- brought back), per day, store and product. Values excl. GST. Demand at the stores, never Ellementry revenue (BR-024).
+CREATE OR REPLACE VIEW mart.v_franchise_sellout_daily AS
+SELECT d.calendar_date, d.month_start_date, so.platform_store_code AS store, l.location_code, l.location_name, l.is_active AS store_active,
+       coalesce(pt.partner_name, 'Not mapped') AS franchise_partner,
+       CASE WHEN p.is_unknown_member THEN so.source_sku_code ELSE p.sku_code END AS sku_code,
+       CASE WHEN p.is_unknown_member THEN 'Not a product of ours' ELSE p.product_name END AS product_name,
+       p.category, p.lifecycle_status,
+       sum(so.units_sold) AS units_sold, sum(so.units_returned) AS units_returned, sum(so.units_sold - so.units_returned) AS net_units,
+       sum(so.selling_value) FILTER (WHERE so.source_name = 'FRANCHISE_RETAIL_SALES') AS sales_value,
+       coalesce(sum(so.selling_value) FILTER (WHERE so.source_name = 'FRANCHISE_RETAIL_RETURN'), 0) AS returns_value
+FROM core.fact_partner_sellout so
+JOIN core.dim_date d ON d.date_key = so.order_date_key
+JOIN core.dim_location l ON l.location_key = so.location_key
+JOIN core.dim_partner pt ON pt.partner_key = so.partner_key
+JOIN core.dim_product p ON p.product_key = so.product_key
+WHERE so.source_name IN ('FRANCHISE_RETAIL_SALES', 'FRANCHISE_RETAIL_RETURN')
+GROUP BY 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11;
+
+-- 2.29: each franchise store's own stock count (their Expand) beside the stock we rebuild for that partner from our
+-- documents (sent - returned - sold). The rebuilt figure has no opening stock (D-080), so the gap is mostly stock the
+-- store held before the loaded period; units sold in the last 90 days show how fast it moves.
+CREATE OR REPLACE VIEW mart.v_franchise_stock_check AS
+WITH snap AS (SELECT max(snapshot_date_key) AS k FROM core.fact_inventory_snapshot WHERE source_name = 'FRANCHISE_INVENTORY_SNAPSHOT'),
+store AS (SELECT s.location_key, sum(s.on_hand_qty) AS store_qty, sum(s.on_hand_qty * nullif(p.current_cost, 0)) AS store_value_cost,
+                 string_agg(DISTINCT s.source_location_value, ', ') AS store_name
+          FROM core.fact_inventory_snapshot s JOIN snap ON s.snapshot_date_key = snap.k JOIN core.dim_product p ON p.product_key = s.product_key
+          WHERE s.source_name = 'FRANCHISE_INVENTORY_SNAPSHOT' AND s.location_key <> -1 GROUP BY 1),
+rebuilt AS (SELECT m.location_key, sum(m.quantity) AS rebuilt_qty FROM core.fact_stock_movement m
+            JOIN core.dim_location l ON l.location_key = m.location_key AND l.location_type = 'PARTNER_CONSIGNMENT' GROUP BY 1),
+sold AS (SELECT so.location_key, sum(so.units_sold - so.units_returned) FILTER (WHERE d.calendar_date > (SELECT max(calendar_date) FROM core.dim_date dd JOIN snap ON dd.date_key = snap.k) - 90) AS net_sold_90d,
+                sum(so.units_sold - so.units_returned) AS net_sold_period
+         FROM core.fact_partner_sellout so JOIN core.dim_date d ON d.date_key = so.order_date_key
+         WHERE so.source_name IN ('FRANCHISE_RETAIL_SALES', 'FRANCHISE_RETAIL_RETURN') AND so.location_key <> -1 GROUP BY 1)
+SELECT l.location_code, l.location_name, l.is_active, st.store_name, (SELECT d.calendar_date FROM core.dim_date d JOIN snap ON d.date_key = snap.k) AS as_of_date,
+       coalesce(st.store_qty, 0) AS store_count_qty, st.store_value_cost, coalesce(r.rebuilt_qty, 0) AS rebuilt_qty,
+       coalesce(st.store_qty, 0) - coalesce(r.rebuilt_qty, 0) AS difference_qty,
+       coalesce(so.net_sold_90d, 0) AS net_sold_90d, coalesce(so.net_sold_period, 0) AS net_sold_period
+FROM core.dim_location l
+LEFT JOIN store st ON st.location_key = l.location_key
+LEFT JOIN rebuilt r ON r.location_key = l.location_key
+LEFT JOIN sold so ON so.location_key = l.location_key
+WHERE l.location_type = 'PARTNER_CONSIGNMENT' AND (st.location_key IS NOT NULL OR so.location_key IS NOT NULL);
 
 -- Order fulfilment from Bagru (WMS dispatch, BR-017): one row per outbound delivery. Durations in hours / days;
 -- shipped_late = shipped after the marketplace's ship-by time (or not shipped and past it at the period end).

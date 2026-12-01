@@ -153,7 +153,7 @@ FROM src s WHERE s.batch_id = s.latest_batch;
 DROP TABLE IF EXISTS stg.inventory_snapshot;
 CREATE TABLE stg.inventory_snapshot AS
 WITH b AS (SELECT DISTINCT ON (source_name, as_of_date) source_name, batch_id, as_of_date FROM meta.load_batch
-           WHERE source_name IN ('ERP_INVENTORY_SNAPSHOT','BLINKIT_INVENTORY','INSTAMART_INVENTORY') AND status = 'LOADED'
+           WHERE source_name IN ('ERP_INVENTORY_SNAPSHOT','BLINKIT_INVENTORY','INSTAMART_INVENTORY','FRANCHISE_INVENTORY_SNAPSHOT') AND status = 'LOADED'
            ORDER BY source_name, as_of_date, batch_id DESC)
 SELECT 'ERP_INVENTORY_SNAPSHOT'::VARCHAR(60) AS source_name, r.batch_id, b.as_of_date AS snapshot_date,
        btrim(r.location_header) AS location_value, r.prod_num AS source_sku_code, stg.sku(r.prod_num) AS sku_code,
@@ -177,7 +177,43 @@ SELECT 'INSTAMART_INVENTORY', r.batch_id, b.as_of_date, btrim(r.facilityname),
        coalesce(nullif(btrim(r.elle_sku), ''), 'INSTAMART:' || btrim(r.skucode)), stg.sku(r.elle_sku),   -- 2.24
        stg.num(r.warehouseqtyavailable), stg.num(r.warehouseqtyavailable), NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL,
        r.skudescription, NULL, NULL, NULL, r.warehouseqtyavailable
-FROM raw.instamart_inventory r JOIN b ON b.batch_id = r.batch_id;
+FROM raw.instamart_inventory r JOIN b ON b.batch_id = r.batch_id
+UNION ALL
+-- 2.29: the franchise stores' own count (franchise Expand, same layout as ERP_INVENTORY_SNAPSHOT). Shown beside our rebuilt
+-- partner stock (mart.v_franchise_stock_check), never used as our stock.
+SELECT 'FRANCHISE_INVENTORY_SNAPSHOT', r.batch_id, b.as_of_date, btrim(r.location_header), r.prod_num, stg.sku(r.prod_num),
+       stg.num(r.qty), NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, stg.num(r.active_mrp),
+       r.prod_name, nullif(btrim(r.prod_type), ''), nullif(btrim(r.unit), ''), nullif(btrim(r.prod_category), ''), r.qty
+FROM raw.franchise_inventory_snapshot r JOIN b ON b.batch_id = r.batch_id;
+
+-- 2.29 (owner, 1 Dec 2026): the franchise stores' own Expand. Retail Sales = each store's bills to its customers (the
+-- sell-out); per bill number and financial year the latest file wins (bill numbers are unique across the stores).
+DROP TABLE IF EXISTS stg.franchise_retail_sales;
+CREATE TABLE stg.franchise_retail_sales AS
+WITH src AS (
+    SELECT r.*, coalesce(extract(year FROM stg.ts(r.billdate)::DATE - INTERVAL '3 months')::INT, 0) AS bill_fy_start,
+           max(r.batch_id) OVER (PARTITION BY btrim(r.billnum), coalesce(extract(year FROM stg.ts(r.billdate)::DATE - INTERVAL '3 months')::INT, 0)) AS latest_batch
+    FROM raw.franchise_retail_sales r JOIN meta.load_batch b ON b.batch_id = r.batch_id AND b.status = 'LOADED')
+SELECT s.batch_id, s.source_row_number, btrim(s.billnum) AS bill_number, s.bill_fy_start::SMALLINT AS bill_fy_start,
+       stg.ts(s.billdate)::DATE AS bill_date, btrim(s.channelname) AS store, s.prodnum AS source_sku_code, stg.sku(s.prodnum) AS sku_code,
+       stg.num(s.prodcontactqty) AS quantity, stg.num(s.prodmrp) AS unit_mrp, stg.num(s.proddocvalue) AS doc_value   -- excl. GST (BR-002)
+FROM src s WHERE s.batch_id = s.latest_batch;
+
+-- Customer returns at the stores. The report names no store: the store is the one that issued the original bill
+-- (BILLNUM + its financial year, found in the stores' sales); returns of bills before the loaded period stay unplaced.
+DROP TABLE IF EXISTS stg.franchise_retail_return;
+CREATE TABLE stg.franchise_retail_return AS
+WITH src AS (
+    SELECT r.*, coalesce(extract(year FROM stg.ts(r.returndate)::DATE - INTERVAL '3 months')::INT, 0) AS return_fy_start,
+           max(r.batch_id) OVER (PARTITION BY btrim(r.returnnum), coalesce(extract(year FROM stg.ts(r.returndate)::DATE - INTERVAL '3 months')::INT, 0)) AS latest_batch
+    FROM raw.franchise_retail_return r JOIN meta.load_batch b ON b.batch_id = r.batch_id AND b.status = 'LOADED')
+SELECT s.batch_id, s.source_row_number, btrim(s.returnnum) AS return_number, stg.ts(s.returndate)::DATE AS return_date,
+       btrim(s.billnum) AS bill_number,
+       (SELECT min(f.store) FROM stg.franchise_retail_sales f WHERE f.bill_number = btrim(s.billnum)
+          AND f.bill_fy_start = extract(year FROM stg.ts(s.billdate)::DATE - INTERVAL '3 months')::INT) AS store,
+       s.prodnum AS source_sku_code, stg.sku(s.prodnum) AS sku_code, stg.num(s.prodcontactqty) AS quantity,
+       stg.num(s.proddocvalue) AS doc_value
+FROM src s WHERE s.batch_id = s.latest_batch;
 
 -- ERP item master (Product Master List): latest loaded export only. Fills product attributes no better source holds.
 DROP TABLE IF EXISTS stg.item_master;

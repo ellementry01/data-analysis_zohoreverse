@@ -33,10 +33,13 @@ ALLOWED = {"ERP_INVENTORY_SNAPSHOT", "ERP_PURCHASE_ORDER", "ERP_RETAIL_SALES", "
            # quick-commerce portal downloads, converted to these contracts by loader.normalise_qc_portals (30 Nov 2026)
            "BLINKIT_SALES", "BLINKIT_INVENTORY", "INSTAMART_SALES", "INSTAMART_INVENTORY",
            # Amazon Selling Partner API reports, converted by loader.normalise_amazon_api (1 Dec 2026, schema 2.26)
-           "AMAZON_CUSTOMER_RETURNS", "AMAZON_SELLER_RETURNS", "AMAZON_FBA_INVENTORY", "AMAZON_FBA_LEDGER"}
+           "AMAZON_CUSTOMER_RETURNS", "AMAZON_SELLER_RETURNS", "AMAZON_FBA_INVENTORY", "AMAZON_FBA_LEDGER",
+           # the franchise stores' own Expand (server10), same layouts as the ERP_* reports (2.29, 1 Dec 2026)
+           "FRANCHISE_RETAIL_SALES", "FRANCHISE_RETAIL_RETURN", "FRANCHISE_INVENTORY_SNAPSHOT"}
 # Sources the daily export only collects (sidecar says load=false, or no contract yet): kept under exports/_collected/<source>/,
 # never added to the manifest, so the loader is not stopped by a layout it does not know yet.
-COLLECT_ONLY = {"ERP_PURCHASE_ORDER", "ERP_ITEM_MASTER"}     # raw layouts differ from the hand-edited files their contracts were made from
+COLLECT_ONLY = {"ERP_PURCHASE_ORDER", "ERP_ITEM_MASTER",     # raw layouts differ from the hand-edited files their contracts were made from
+                "FRANCHISE_DOMESTIC_SALES", "FRANCHISE_RECEIPT_FROM_CHANNEL"}   # franchise Expand, kept for later (2.29)
 
 
 class SyncError(ValueError):
