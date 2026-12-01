@@ -276,8 +276,9 @@ FROM stg.goods_in_transit g LEFT JOIN core.dim_product p ON p.sku_code = g.sku_c
 WHERE g.snapshot_date BETWEEN (SELECT period_start FROM ctx) - 1 AND (SELECT period_end FROM ctx) + 1 AND coalesce(g.qty, 0) <> 0;
 
 -- Amazon's own count of the FBA stock (2.26): never added to our stock (the ERP holds it at its FBA_* locations). Listing
--- SKUs without a match go to the Unknown product (-1) with the SKU kept; an Amazon warehouse the ERP has no FBA_<code>
--- location for goes to the Unknown location with its code kept.
+-- SKUs without a match go to the Unknown product (-1) with the SKU kept. An Amazon warehouse is the ERP location named in
+-- ref.location_alias (AMAZON_FBA_LEDGER / Location: BOM7 = FBA_THANE, HYD3 = FBA_HYD, JPX1 = FBA_JAIPUR), else FBA_<code>,
+-- else the Unknown location with its code kept.
 INSERT INTO core.fact_amazon_fba_inventory (snapshot_date_key, product_key, source_sku_code, fnsku, asin, item_condition, fulfillable_qty,
     reserved_qty, unsellable_qty, researching_qty, inbound_qty, warehouse_qty, total_qty, batch_id, source_row_number)
 SELECT stg.date_key(a.snapshot_date), coalesce(p.product_key, -1), a.source_sku_code, a.fnsku, a.asin, a.item_condition, a.fulfillable_qty,
@@ -289,12 +290,13 @@ INSERT INTO core.fact_amazon_fba_ledger (ledger_date_key, fulfilment_centre, loc
     starting_qty, in_transit_between_warehouses_qty, receipts_qty, customer_shipments_qty, customer_returns_qty, vendor_returns_qty,
     warehouse_transfer_qty, found_qty, lost_qty, damaged_qty, disposed_qty, other_events_qty, unknown_events_qty, ending_qty,
     batch_id, source_row_number)
-SELECT stg.date_key(l.ledger_date), l.fulfilment_centre, coalesce(dl.location_key, -1), coalesce(p.product_key, -1), l.source_sku_code,
+SELECT stg.date_key(l.ledger_date), l.fulfilment_centre, coalesce(la.location_key, dl.location_key, -1), coalesce(p.product_key, -1), l.source_sku_code,
        l.fnsku, coalesce(l.disposition, 'UNKNOWN'), l.starting_qty, l.in_transit_between_warehouses_qty, l.receipts_qty,
        l.customer_shipments_qty, l.customer_returns_qty, l.vendor_returns_qty, l.warehouse_transfer_qty, l.found_qty, l.lost_qty,
        l.damaged_qty, l.disposed_qty, l.other_events_qty, l.unknown_events_qty, l.ending_qty, l.batch_id, l.source_row_number
 FROM stg.amazon_fba_ledger l
 LEFT JOIN core.dim_product p ON p.sku_code = l.sku_code
+LEFT JOIN lk_loc la ON la.source_name = 'AMAZON_FBA_LEDGER' AND la.source_field = 'Location' AND la.source_value = l.fulfilment_centre
 LEFT JOIN core.dim_location dl ON dl.location_code = 'FBA_' || l.fulfilment_centre
 WHERE l.ledger_date BETWEEN (SELECT period_start FROM ctx) AND (SELECT period_end FROM ctx) + 1;
 
