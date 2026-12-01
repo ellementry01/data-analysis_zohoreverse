@@ -185,7 +185,8 @@ INSERT INTO dq SELECT 'negative_stock', 'core.fact_inventory_snapshot', 'WARN', 
 
 INSERT INTO dq SELECT 'stock_at_inactive_location', 'core.fact_inventory_snapshot', 'WARN', count(*),
        coalesce(string_agg(DISTINCT l.location_code, ', '), '-')
-FROM core.fact_inventory_snapshot s JOIN core.dim_location l USING (location_key) WHERE NOT l.is_active;
+FROM core.fact_inventory_snapshot s JOIN core.dim_location l USING (location_key) WHERE NOT l.is_active
+  AND s.source_name <> 'FRANCHISE_INVENTORY_SNAPSHOT';   -- 2.29: closed franchise stores keep book stock in their own ERP (known)
 
 -- ============================================================ WARN: ledger completeness (nothing guessed)
 INSERT INTO dq SELECT 'ledger_not_placed', what, 'WARN', n, why FROM (

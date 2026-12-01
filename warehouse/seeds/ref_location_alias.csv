@@ -205,6 +205,45 @@ AMAZON_FBA_LEDGER,Location,BOM7,FBA_THANE,false,"Amazon shipments Dec 2025-Oct 2
 AMAZON_FBA_LEDGER,Location,HYD3,FBA_HYD,false,"Amazon shipments Dec 2025-Oct 2026 equal the ERP FBA sales at this location (1,358 vs 1,355)",BR-019
 AMAZON_FBA_LEDGER,Location,JPX1,FBA_JAIPUR,false,Amazon shipments Dec 2025-Oct 2026 equal the ERP FBA sales at this location (23 vs 22),BR-019
 AMAZON_FBA_LEDGER,Location,HYD8,FBA_HYD,false,The ERP names this location 'Hyderabad FBA (FBA WH - HYD8)' in the Issue / Receipt from Channel reports,BR-019
+FRANCHISE_RETAIL_SALES,CHANNELNAME,FR002 - GGN Franchise,CONSIGN_FR_RLS_GGN,false,"Store status sheet 2026-11-02 address: RLS Enterprise Gurugram, Galleria Market DLF Phase 4, Gurugram",BR-035
+FRANCHISE_RETAIL_RETURN,CHANNELNAME,FR002 - GGN Franchise,CONSIGN_FR_RLS_GGN,false,"Store status sheet 2026-11-02 address: RLS Enterprise Gurugram, Galleria Market DLF Phase 4, Gurugram",BR-035
+FRANCHISE_INVENTORY_SNAPSHOT,location column header,FR002 - GGN Franchise,CONSIGN_FR_RLS_GGN,false,"Store status sheet 2026-11-02 address: RLS Enterprise Gurugram, Galleria Market DLF Phase 4, Gurugram",BR-035
+FRANCHISE_RETAIL_SALES,CHANNELNAME,FR019 - RLS AIPL Franchise,CONSIGN_FR_RLS_GGN_AIPL,false,"Store status sheet 2026-11-02 address: RLS Enterprise Gurugram AIPL, AIPL Joy Central, Sector 65",BR-035
+FRANCHISE_RETAIL_RETURN,CHANNELNAME,FR019 - RLS AIPL Franchise,CONSIGN_FR_RLS_GGN_AIPL,false,"Store status sheet 2026-11-02 address: RLS Enterprise Gurugram AIPL, AIPL Joy Central, Sector 65",BR-035
+FRANCHISE_INVENTORY_SNAPSHOT,location column header,FR019 - RLS AIPL Franchise,CONSIGN_FR_RLS_GGN_AIPL,false,"Store status sheet 2026-11-02 address: RLS Enterprise Gurugram AIPL, AIPL Joy Central, Sector 65",BR-035
+FRANCHISE_RETAIL_SALES,CHANNELNAME,FR005 - GK Franchise,CONSIGN_FR_RLS_DEL,false,"Store status sheet 2026-11-02 address: RLS Enterprise Delhi, N Block Market, Greater Kailash-1",BR-035
+FRANCHISE_RETAIL_RETURN,CHANNELNAME,FR005 - GK Franchise,CONSIGN_FR_RLS_DEL,false,"Store status sheet 2026-11-02 address: RLS Enterprise Delhi, N Block Market, Greater Kailash-1",BR-035
+FRANCHISE_INVENTORY_SNAPSHOT,location column header,FR005 - GK Franchise,CONSIGN_FR_RLS_DEL,false,"Store status sheet 2026-11-02 address: RLS Enterprise Delhi, N Block Market, Greater Kailash-1",BR-035
+FRANCHISE_RETAIL_SALES,CHANNELNAME,FR003 - HSR Franchise,CONSIGN_FR_RLS_BLR,false,"Store status sheet 2026-11-02 address: RLS Enterprise Bangalore, HSR Layout Sector-1",BR-035
+FRANCHISE_RETAIL_RETURN,CHANNELNAME,FR003 - HSR Franchise,CONSIGN_FR_RLS_BLR,false,"Store status sheet 2026-11-02 address: RLS Enterprise Bangalore, HSR Layout Sector-1",BR-035
+FRANCHISE_INVENTORY_SNAPSHOT,location column header,FR003 - HSR Franchise,CONSIGN_FR_RLS_BLR,false,"Store status sheet 2026-11-02 address: RLS Enterprise Bangalore, HSR Layout Sector-1",BR-035
+FRANCHISE_RETAIL_SALES,CHANNELNAME,FR017 - Indiranagar Franchise,CONSIGN_FR_RLS_BLR_INDIRANAGAR,false,"Store status sheet 2026-11-02 address: RLS Enterprise Indiranagar, HAL II Stage",BR-035
+FRANCHISE_RETAIL_RETURN,CHANNELNAME,FR017 - Indiranagar Franchise,CONSIGN_FR_RLS_BLR_INDIRANAGAR,false,"Store status sheet 2026-11-02 address: RLS Enterprise Indiranagar, HAL II Stage",BR-035
+FRANCHISE_INVENTORY_SNAPSHOT,location column header,FR017 - Indiranagar Franchise,CONSIGN_FR_RLS_BLR_INDIRANAGAR,false,"Store status sheet 2026-11-02 address: RLS Enterprise Indiranagar, HAL II Stage",BR-035
+FRANCHISE_RETAIL_SALES,CHANNELNAME,FR018 - Noida Franchise,CONSIGN_FR_DESIGN_ESTATE,false,"Store status sheet 2026-11-02 address: Design Estate, Sector-104, Noida (the only Noida franchise)",BR-035
+FRANCHISE_RETAIL_RETURN,CHANNELNAME,FR018 - Noida Franchise,CONSIGN_FR_DESIGN_ESTATE,false,"Store status sheet 2026-11-02 address: Design Estate, Sector-104, Noida (the only Noida franchise)",BR-035
+FRANCHISE_INVENTORY_SNAPSHOT,location column header,FR018 - Noida Franchise,CONSIGN_FR_DESIGN_ESTATE,false,"Store status sheet 2026-11-02 address: Design Estate, Sector-104, Noida (the only Noida franchise)",BR-035
+FRANCHISE_RETAIL_SALES,CHANNELNAME,FR016 - Home Secrets HYD,CONSIGN_FR_HOME_SECRETS,false,"Store status sheet 2026-11-02 address: Home Secrets & Spaces LLP, Hyderabad",BR-035
+FRANCHISE_RETAIL_RETURN,CHANNELNAME,FR016 - Home Secrets HYD,CONSIGN_FR_HOME_SECRETS,false,"Store status sheet 2026-11-02 address: Home Secrets & Spaces LLP, Hyderabad",BR-035
+FRANCHISE_INVENTORY_SNAPSHOT,location column header,FR016 - Home Secrets HYD,CONSIGN_FR_HOME_SECRETS,false,"Store status sheet 2026-11-02 address: Home Secrets & Spaces LLP, Hyderabad",BR-035
+FRANCHISE_RETAIL_SALES,CHANNELNAME,FR015 - AHMD-SNV Franchisee,CONSIGN_FR_SHREE_NIRMAL,false,"Store status sheet 2026-11-02 address: Shree Nirmal Ventures (SNV), Bodakdev, Ahmedabad",BR-035
+FRANCHISE_RETAIL_RETURN,CHANNELNAME,FR015 - AHMD-SNV Franchisee,CONSIGN_FR_SHREE_NIRMAL,false,"Store status sheet 2026-11-02 address: Shree Nirmal Ventures (SNV), Bodakdev, Ahmedabad",BR-035
+FRANCHISE_INVENTORY_SNAPSHOT,location column header,FR015 - AHMD-SNV Franchisee,CONSIGN_FR_SHREE_NIRMAL,false,"Store status sheet 2026-11-02 address: Shree Nirmal Ventures (SNV), Bodakdev, Ahmedabad",BR-035
+FRANCHISE_RETAIL_SALES,CHANNELNAME,FR009 - Nagpur Franchisee,CONSIGN_FR_MORGHADE,false,"Store status sheet 2026-11-02 address: Morghade Traders, Nagpur (the only Nagpur franchise)",BR-035
+FRANCHISE_RETAIL_RETURN,CHANNELNAME,FR009 - Nagpur Franchisee,CONSIGN_FR_MORGHADE,false,"Store status sheet 2026-11-02 address: Morghade Traders, Nagpur (the only Nagpur franchise)",BR-035
+FRANCHISE_INVENTORY_SNAPSHOT,location column header,FR009 - Nagpur Franchisee,CONSIGN_FR_MORGHADE,false,"Store status sheet 2026-11-02 address: Morghade Traders, Nagpur (the only Nagpur franchise)",BR-035
+FRANCHISE_RETAIL_SALES,CHANNELNAME,FR013 - Kolkata Franchise,CONSIGN_FR_ADYA,false,"Store status sheet 2026-11-02 address: Adya Lifestyle, Park Street, Kolkata (the only Kolkata franchise)",BR-035
+FRANCHISE_RETAIL_RETURN,CHANNELNAME,FR013 - Kolkata Franchise,CONSIGN_FR_ADYA,false,"Store status sheet 2026-11-02 address: Adya Lifestyle, Park Street, Kolkata (the only Kolkata franchise)",BR-035
+FRANCHISE_INVENTORY_SNAPSHOT,location column header,FR013 - Kolkata Franchise,CONSIGN_FR_ADYA,false,"Store status sheet 2026-11-02 address: Adya Lifestyle, Park Street, Kolkata (the only Kolkata franchise)",BR-035
+FRANCHISE_RETAIL_SALES,CHANNELNAME,FR004 - Kochi Franchise,CONSIGN_FR_BEARTH,false,"Store status sheet 2026-11-02 address: B Earth Home Decor LLP, Kadavanthara, Cochin (the only Kochi franchise)",BR-035
+FRANCHISE_RETAIL_RETURN,CHANNELNAME,FR004 - Kochi Franchise,CONSIGN_FR_BEARTH,false,"Store status sheet 2026-11-02 address: B Earth Home Decor LLP, Kadavanthara, Cochin (the only Kochi franchise)",BR-035
+FRANCHISE_INVENTORY_SNAPSHOT,location column header,FR004 - Kochi Franchise,CONSIGN_FR_BEARTH,false,"Store status sheet 2026-11-02 address: B Earth Home Decor LLP, Kadavanthara, Cochin (the only Kochi franchise)",BR-035
+FRANCHISE_RETAIL_SALES,CHANNELNAME,FR007 - Glimpses Franchise,CONSIGN_FR_GLIMPSESS,false,Store status sheet 2026-11-02 address: Glimpsess (same name),BR-035
+FRANCHISE_RETAIL_RETURN,CHANNELNAME,FR007 - Glimpses Franchise,CONSIGN_FR_GLIMPSESS,false,Store status sheet 2026-11-02 address: Glimpsess (same name),BR-035
+FRANCHISE_INVENTORY_SNAPSHOT,location column header,FR007 - Glimpses Franchise,CONSIGN_FR_GLIMPSESS,false,Store status sheet 2026-11-02 address: Glimpsess (same name),BR-035
+FRANCHISE_RETAIL_SALES,CHANNELNAME,FR014 - Glimpsess - WH,CONSIGN_FR_GLIMPSESS,false,Store status sheet 2026-11-02 address: Glimpsess (same name; its warehouse),BR-035
+FRANCHISE_RETAIL_RETURN,CHANNELNAME,FR014 - Glimpsess - WH,CONSIGN_FR_GLIMPSESS,false,Store status sheet 2026-11-02 address: Glimpsess (same name; its warehouse),BR-035
+FRANCHISE_INVENTORY_SNAPSHOT,location column header,FR014 - Glimpsess - WH,CONSIGN_FR_GLIMPSESS,false,Store status sheet 2026-11-02 address: Glimpsess (same name; its warehouse),BR-035
 ERP_RETAIL_SALES,CHANNELNAME,08 Bagru Popup,POPUP_BAGRU,false,Exact ERP location name,
 ERP_RETAIL_SALES,CHANNELNAME,08 Jaipur - Meeraki,STORE_JPR_MEERAKI,false,Exact ERP location name,
 ERP_RETAIL_SALES,CHANNELNAME,07 Delhi - GK Store,STORE_DEL_GK,false,Exact ERP location name,

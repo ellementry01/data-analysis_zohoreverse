@@ -192,6 +192,28 @@ for fc,c,ev in [("BOM7","FBA_THANE","2,383 vs 2,380"),("HYD3","FBA_HYD","1,358 v
 # HYD8 ships nothing (storage only), but the ERP's own name for FBA_HYD is 'FBA WH - HYD8' (Expand Issue / Receipt from
 # Channel reports, 1 Dec 2026), so its stock belongs to that location too.
 LA.append(("AMAZON_FBA_LEDGER","Location","HYD8","FBA_HYD",False,"The ERP names this location 'Hyderabad FBA (FBA WH - HYD8)' in the Issue / Receipt from Channel reports"))
+# 2.29 (1 Dec 2026): the franchise stores' own Expand (server10). Each store = the consignment location of our franchise
+# partner at that address in the owner's store status sheet (2 Nov 2026). Stores with no partner of ours (FR001 Hyd, FR006
+# SCW, FR008 SSN, FR010 Chandigarh, FR011 RK Puram, FR012 Chennai: no sales, nearly no stock) stay unmapped.
+FRANCHISE_STORES = [
+    ("FR002 - GGN Franchise", "CONSIGN_FR_RLS_GGN", "RLS Enterprise Gurugram, Galleria Market DLF Phase 4, Gurugram"),
+    ("FR019 - RLS AIPL Franchise", "CONSIGN_FR_RLS_GGN_AIPL", "RLS Enterprise Gurugram AIPL, AIPL Joy Central, Sector 65"),
+    ("FR005 - GK Franchise", "CONSIGN_FR_RLS_DEL", "RLS Enterprise Delhi, N Block Market, Greater Kailash-1"),
+    ("FR003 - HSR Franchise", "CONSIGN_FR_RLS_BLR", "RLS Enterprise Bangalore, HSR Layout Sector-1"),
+    ("FR017 - Indiranagar Franchise", "CONSIGN_FR_RLS_BLR_INDIRANAGAR", "RLS Enterprise Indiranagar, HAL II Stage"),
+    ("FR018 - Noida Franchise", "CONSIGN_FR_DESIGN_ESTATE", "Design Estate, Sector-104, Noida (the only Noida franchise)"),
+    ("FR016 - Home Secrets HYD", "CONSIGN_FR_HOME_SECRETS", "Home Secrets & Spaces LLP, Hyderabad"),
+    ("FR015 - AHMD-SNV Franchisee", "CONSIGN_FR_SHREE_NIRMAL", "Shree Nirmal Ventures (SNV), Bodakdev, Ahmedabad"),
+    ("FR009 - Nagpur Franchisee", "CONSIGN_FR_MORGHADE", "Morghade Traders, Nagpur (the only Nagpur franchise)"),
+    ("FR013 - Kolkata Franchise", "CONSIGN_FR_ADYA", "Adya Lifestyle, Park Street, Kolkata (the only Kolkata franchise)"),
+    ("FR004 - Kochi Franchise", "CONSIGN_FR_BEARTH", "B Earth Home Decor LLP, Kadavanthara, Cochin (the only Kochi franchise)"),
+    ("FR007 - Glimpses Franchise", "CONSIGN_FR_GLIMPSESS", "Glimpsess (same name)"),
+    ("FR014 - Glimpsess - WH", "CONSIGN_FR_GLIMPSESS", "Glimpsess (same name; its warehouse)"),
+]
+for store, code, ev in FRANCHISE_STORES:
+    for src, field in (("FRANCHISE_RETAIL_SALES", "CHANNELNAME"), ("FRANCHISE_RETAIL_RETURN", "CHANNELNAME"),
+                       ("FRANCHISE_INVENTORY_SNAPSHOT", "location column header")):
+        LA.append((src, field, store, code, False, "Store status sheet 2026-11-02 address: " + ev))
 
 # ---------------------------------------------------------------- TRANSFER PREFIXES (sending location of outward documents)
 PFX = [("AMD/DC","FBA_AMD2",24),("BOM/STK","FBA_BOM5",19),("FBA/STK","FBA_JAIPUR",4),("FBAHYD/STK","FBA_HYD",32),("FBAQ2/STK","FBA_PNQ2",9),

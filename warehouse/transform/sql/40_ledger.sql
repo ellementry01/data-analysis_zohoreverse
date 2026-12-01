@@ -121,11 +121,14 @@ WHERE g.receiving_location_key <> -1
   AND (pt.partner_type IN ('FACTORY_SUPPLIER','RETURN_SOURCE') OR (sw.confirmed AND po.document_type IN ('PURCHASE','RETURN')))
   AND NOT EXISTS (SELECT 1 FROM core.fact_grn_line);          -- 2.14: the GRN register replaces these when loaded
 
--- 2.14 goods receipts from the ERP GRN register: every GRN, its own date, purchase or return-inward (BR-031)
+-- 2.14 goods receipts from the ERP GRN register: every GRN, its own date.
+-- 2.28 (owner, 1 Dec 2026, D-089): a GRN is only made when stock we ordered is taken in at the warehouse, so every GRN
+-- is a GOODS_RECEIPT, also when its PO's Document Remark says 'Return'. Returns follow a different route: the warehouse
+-- checks the goods (QC) and makes a GIR, then accounts raises the credit note (ERP returns, fact_return_line).
 INSERT INTO core.fact_stock_movement (movement_date_key, location_key, product_key, movement_type_key, quantity,
     counterparty_location_key, partner_key, source_table, source_line_id)
 SELECT g.grn_date_key, g.receiving_location_key, g.product_key,
-       (SELECT movement_type_key FROM mt WHERE movement_code = CASE g.document_type WHEN 'RETURN' THEN 'RETURN_INWARD' ELSE 'GOODS_RECEIPT' END),
+       (SELECT movement_type_key FROM mt WHERE movement_code = 'GOODS_RECEIPT'),
        g.received_qty, NULL, g.partner_key, 'fact_grn_line', g.grn_line_id
 FROM core.fact_grn_line g JOIN stock_product sp ON sp.product_key = g.product_key
 WHERE g.receiving_location_key <> -1;
@@ -141,3 +144,11 @@ FROM core.fact_partner_sellout so JOIN stock_product sp ON sp.product_key = so.p
 LEFT JOIN (SELECT dc.channel_key, dl.location_key FROM core.dim_channel dc JOIN core.dim_location dl ON dl.location_code = 'CONSIGN_INSTAMART'
            WHERE dc.channel_code = 'INSTAMART') pool ON pool.channel_key = so.channel_key
 WHERE coalesce(nullif(so.location_key, -1), pool.location_key) IS NOT NULL AND so.units_sold > 0;
+
+-- 2.29: customers' returns at a franchise store (the stores' own Expand) put the units back in that store's stock.
+INSERT INTO core.fact_stock_movement (movement_date_key, location_key, product_key, movement_type_key, quantity,
+    counterparty_location_key, partner_key, source_table, source_line_id)
+SELECT so.order_date_key, so.location_key, so.product_key, (SELECT movement_type_key FROM mt WHERE movement_code = 'SALE_RETURN'),
+       so.units_returned, NULL, so.partner_key, 'fact_partner_sellout', so.sellout_id
+FROM core.fact_partner_sellout so JOIN stock_product sp ON sp.product_key = so.product_key
+WHERE so.location_key <> -1 AND so.units_returned > 0;

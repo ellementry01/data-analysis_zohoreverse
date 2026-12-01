@@ -260,7 +260,9 @@ def parse_stock_pivot(rows: list[list], contract: dict) -> Parsed:
 
     warnings = []
     f = contract["channel_filter_cell"]
-    filt = [x.strip() for x in (cell(f["row"], f["col"]) or "").split(",") if x.strip()]
+    # Expand appends ' (Consolidate)' to the list when the report runs consolidated (seen on the franchise Expand, 1 Dec 2026)
+    ftext = re.sub(r"\s*\(Consolidate\)\s*$", "", str(cell(f["row"], f["col"]) or ""))
+    filt = [x.strip() for x in ftext.split(",") if x.strip()]
     not_in_filter = [n for n in names if n not in filt]
     if not_in_filter:
         raise ContractError(f"location columns not in the report's channel filter: {not_in_filter}")

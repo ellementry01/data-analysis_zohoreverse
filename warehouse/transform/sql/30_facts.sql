@@ -239,6 +239,36 @@ FROM stg.instamart_sales s LEFT JOIN core.dim_product p ON p.sku_code = s.sku_co
 WHERE s.order_date BETWEEN (SELECT period_start FROM ctx) AND (SELECT period_end FROM ctx) AND s.store_id IS NOT NULL
 GROUP BY s.order_date, s.store_id, coalesce(s.source_sku_code, '#NO_SKU'), p.product_key;
 
+-- 2.29 (owner, 1 Dec 2026): franchise sell-out from the stores' own Expand. Store -> our franchise partner's consignment
+-- location (ref.location_alias, by the store status sheet's addresses); the partner is that location's partner.
+-- Values excl. GST (BR-002). Non-product lines (Packing, SHIPPING R, GIFT) keep their code as an unknown product (BR-027).
+INSERT INTO core.fact_partner_sellout (source_name, order_date_key, platform_store_code, source_sku_code, channel_key, partner_key,
+    location_key, product_key, city, units_sold, units_returned, mrp_value, selling_value, batch_id)
+SELECT 'FRANCHISE_RETAIL_SALES', stg.date_key(s.bill_date), s.store, coalesce(s.source_sku_code, '#NO_SKU'),
+       coalesce((SELECT channel_key FROM core.dim_channel WHERE channel_code = 'FRANCHISE'), -1),
+       coalesce(max(dl.partner_key), -1), coalesce(max(l.location_key), -1), coalesce(p.product_key, -1), 'UNKNOWN',
+       sum(s.quantity), 0, greatest(sum(s.quantity * coalesce(s.unit_mrp, 0)), 0), greatest(sum(s.doc_value), 0), max(s.batch_id)
+FROM stg.franchise_retail_sales s
+LEFT JOIN lk_loc l ON l.source_name = 'FRANCHISE_RETAIL_SALES' AND l.source_field = 'CHANNELNAME' AND l.source_value = s.store
+LEFT JOIN core.dim_location dl ON dl.location_key = l.location_key
+LEFT JOIN core.dim_product p ON p.sku_code = s.sku_code
+WHERE s.bill_date BETWEEN (SELECT period_start FROM ctx) AND (SELECT period_end FROM ctx) AND s.quantity > 0
+GROUP BY s.bill_date, s.store, coalesce(s.source_sku_code, '#NO_SKU'), p.product_key;
+
+INSERT INTO core.fact_partner_sellout (source_name, order_date_key, platform_store_code, source_sku_code, channel_key, partner_key,
+    location_key, product_key, city, units_sold, units_returned, mrp_value, selling_value, batch_id)
+SELECT 'FRANCHISE_RETAIL_RETURN', stg.date_key(s.return_date), coalesce(s.store, 'UNKNOWN (bill before the loaded period)'),
+       coalesce(s.source_sku_code, '#NO_SKU'),
+       coalesce((SELECT channel_key FROM core.dim_channel WHERE channel_code = 'FRANCHISE'), -1),
+       coalesce(max(dl.partner_key), -1), coalesce(max(l.location_key), -1), coalesce(p.product_key, -1), 'UNKNOWN',
+       0, sum(s.quantity), NULL, greatest(sum(s.doc_value), 0), max(s.batch_id)
+FROM stg.franchise_retail_return s
+LEFT JOIN lk_loc l ON l.source_name = 'FRANCHISE_RETAIL_RETURN' AND l.source_field = 'CHANNELNAME' AND l.source_value = s.store
+LEFT JOIN core.dim_location dl ON dl.location_key = l.location_key
+LEFT JOIN core.dim_product p ON p.sku_code = s.sku_code
+WHERE s.return_date BETWEEN (SELECT period_start FROM ctx) AND (SELECT period_end FROM ctx) AND s.quantity > 0
+GROUP BY s.return_date, coalesce(s.store, 'UNKNOWN (bill before the loaded period)'), coalesce(s.source_sku_code, '#NO_SKU'), p.product_key;
+
 -- --------------------------------------------------------------------- stock snapshots (non-zero rows only)
 INSERT INTO core.fact_inventory_snapshot (source_name, snapshot_date_key, source_location_value, source_sku_code, location_key,
     product_key, on_hand_qty, sellable_qty, unsellable_qty, in_transit_qty, incoming_qty, damaged_qty, lost_qty, expired_qty,
@@ -250,6 +280,7 @@ SELECT s.source_name, stg.date_key(s.snapshot_date), s.location_value, s.source_
 FROM stg.inventory_snapshot s
 LEFT JOIN lk_loc l ON l.source_name = s.source_name AND l.source_value = s.location_value
                   AND l.source_field = CASE s.source_name WHEN 'ERP_INVENTORY_SNAPSHOT' THEN 'location column header'
+                                                          WHEN 'FRANCHISE_INVENTORY_SNAPSHOT' THEN 'location column header'
                                                           WHEN 'BLINKIT_INVENTORY' THEN 'Warehouse Facility Name' ELSE 'FacilityName' END
 LEFT JOIN core.dim_product p ON p.sku_code = s.sku_code
 WHERE s.snapshot_date BETWEEN (SELECT period_start FROM ctx) - 1 AND (SELECT period_end FROM ctx) + 1   -- the day before = opening stock (BR-033)

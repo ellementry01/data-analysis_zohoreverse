@@ -1863,6 +1863,283 @@ COMMENT ON COLUMN raw.erp_stock_transfer_out.prodtransvalue IS 'Source header: P
 COMMENT ON COLUMN raw.erp_stock_transfer_out.fileattach IS 'Source header: FILEATTACH';
 COMMENT ON COLUMN raw.erp_stock_transfer_out.jobcardprocessnum IS 'Source header: JOBCARDPROCESSNUM';
 
+-- FRANCHISE_INVENTORY_SNAPSHOT
+CREATE TABLE raw.franchise_inventory_snapshot (
+    batch_id           BIGINT  NOT NULL REFERENCES meta.load_batch (batch_id),
+    source_row_number  INTEGER NOT NULL,
+    source_col_number  INTEGER NOT NULL,
+    prod_num                                 TEXT,
+    prod_name                                TEXT,
+    prod_type                                TEXT,
+    prod_group                               TEXT,
+    prod_category                            TEXT,
+    prod_sub_category                        TEXT,
+    unit                                     TEXT,
+    location_header                          TEXT,
+    qty                                      TEXT,
+    active_mrp                               TEXT,
+    PRIMARY KEY (batch_id, source_row_number, source_col_number)
+);
+COMMENT ON TABLE raw.franchise_inventory_snapshot IS 'As received from FRANCHISE_INVENTORY_SNAPSHOT. Contract: loader/contracts/FRANCHISE_INVENTORY_SNAPSHOT.json';
+COMMENT ON COLUMN raw.franchise_inventory_snapshot.prod_num IS 'Source header: Prod Num';
+COMMENT ON COLUMN raw.franchise_inventory_snapshot.prod_name IS 'Source header: Prod Name';
+COMMENT ON COLUMN raw.franchise_inventory_snapshot.prod_type IS 'Source header: Prod Type';
+COMMENT ON COLUMN raw.franchise_inventory_snapshot.prod_group IS 'Source header: Prod Group';
+COMMENT ON COLUMN raw.franchise_inventory_snapshot.prod_category IS 'Source header: Prod Category';
+COMMENT ON COLUMN raw.franchise_inventory_snapshot.prod_sub_category IS 'Source header: Prod Sub Category';
+COMMENT ON COLUMN raw.franchise_inventory_snapshot.unit IS 'Source header: Unit';
+COMMENT ON COLUMN raw.franchise_inventory_snapshot.location_header IS 'Source header: (location block header)';
+COMMENT ON COLUMN raw.franchise_inventory_snapshot.qty IS 'Source header: (location quantity)';
+COMMENT ON COLUMN raw.franchise_inventory_snapshot.active_mrp IS 'Source header: (location Active MRP)';
+
+-- FRANCHISE_RETAIL_RETURN
+CREATE TABLE raw.franchise_retail_return (
+    batch_id           BIGINT  NOT NULL REFERENCES meta.load_batch (batch_id),
+    source_row_number  INTEGER NOT NULL,
+    returnnum                                TEXT,
+    returndate                               TEXT,
+    billnum                                  TEXT,
+    billdate                                 TEXT,
+    docrefnum                                TEXT,
+    docrefdate                               TEXT,
+    contactname                              TEXT,
+    loyaltycontactname                       TEXT,
+    loyaltycontactbilladdress                TEXT,
+    docdestcontactaddressstatecode           TEXT,
+    merchant                                 TEXT,
+    paygateway                               TEXT,
+    ordertype                                TEXT,
+    awb                                      TEXT,
+    courier                                  TEXT,
+    gstn                                     TEXT,
+    docamount                                TEXT,
+    docgrossamount                           TEXT,
+    docotherchargetotal                      TEXT,
+    prodnum                                  TEXT,
+    prodname                                 TEXT,
+    prodhsncode                              TEXT,
+    uomname                                  TEXT,
+    prodcontactqty                           TEXT,
+    prodcontactrate                          TEXT,
+    proddiscpercentage                       TEXT,
+    proddisc                                 TEXT,
+    proddocvalue                             TEXT,
+    prodotherchargeamount                    TEXT,
+    otherchargepercentage                    TEXT,
+    igstamount                               TEXT,
+    otherchargepercentage1                   TEXT,
+    cgstamount                               TEXT,
+    otherchargepercentage2                   TEXT,
+    sgstamount                               TEXT,
+    prodassessablevalue                      TEXT,
+    starttime                                TEXT,
+    endtime                                  TEXT,
+    docirn                                   TEXT,
+    docackno                                 TEXT,
+    docackdate                               TEXT,
+    PRIMARY KEY (batch_id, source_row_number)
+);
+COMMENT ON TABLE raw.franchise_retail_return IS 'As received from FRANCHISE_RETAIL_RETURN. Contract: loader/contracts/FRANCHISE_RETAIL_RETURN.json';
+COMMENT ON COLUMN raw.franchise_retail_return.returnnum IS 'Source header: RETURNNUM';
+COMMENT ON COLUMN raw.franchise_retail_return.returndate IS 'Source header: RETURNDATE';
+COMMENT ON COLUMN raw.franchise_retail_return.billnum IS 'Source header: BILLNUM';
+COMMENT ON COLUMN raw.franchise_retail_return.billdate IS 'Source header: BILLDATE';
+COMMENT ON COLUMN raw.franchise_retail_return.docrefnum IS 'Source header: DOCREFNUM';
+COMMENT ON COLUMN raw.franchise_retail_return.docrefdate IS 'Source header: DOCREFDATE';
+COMMENT ON COLUMN raw.franchise_retail_return.contactname IS 'Source header: CONTACTNAME';
+COMMENT ON COLUMN raw.franchise_retail_return.loyaltycontactname IS 'Source header: LOYALTYCONTACTNAME';
+COMMENT ON COLUMN raw.franchise_retail_return.loyaltycontactbilladdress IS 'Source header: LOYALTYCONTACTBILLADDRESS';
+COMMENT ON COLUMN raw.franchise_retail_return.docdestcontactaddressstatecode IS 'Source header: DOCDESTCONTACTADDRESSSTATECODE';
+COMMENT ON COLUMN raw.franchise_retail_return.merchant IS 'Source header: MERCHANT';
+COMMENT ON COLUMN raw.franchise_retail_return.paygateway IS 'Source header: PAYGATEWAY';
+COMMENT ON COLUMN raw.franchise_retail_return.ordertype IS 'Source header: ORDERTYPE';
+COMMENT ON COLUMN raw.franchise_retail_return.awb IS 'Source header: AWB';
+COMMENT ON COLUMN raw.franchise_retail_return.courier IS 'Source header: COURIER';
+COMMENT ON COLUMN raw.franchise_retail_return.gstn IS 'Source header: GSTN';
+COMMENT ON COLUMN raw.franchise_retail_return.docamount IS 'Source header: DOCAMOUNT';
+COMMENT ON COLUMN raw.franchise_retail_return.docgrossamount IS 'Source header: DOCGROSSAMOUNT';
+COMMENT ON COLUMN raw.franchise_retail_return.docotherchargetotal IS 'Source header: DOCOTHERCHARGETOTAL';
+COMMENT ON COLUMN raw.franchise_retail_return.prodnum IS 'Source header: PRODNUM';
+COMMENT ON COLUMN raw.franchise_retail_return.prodname IS 'Source header: PRODNAME';
+COMMENT ON COLUMN raw.franchise_retail_return.prodhsncode IS 'Source header: PRODHSNCODE';
+COMMENT ON COLUMN raw.franchise_retail_return.uomname IS 'Source header: UOMNAME';
+COMMENT ON COLUMN raw.franchise_retail_return.prodcontactqty IS 'Source header: PRODCONTACTQTY';
+COMMENT ON COLUMN raw.franchise_retail_return.prodcontactrate IS 'Source header: PRODCONTACTRATE';
+COMMENT ON COLUMN raw.franchise_retail_return.proddiscpercentage IS 'Source header: PRODDISCPERCENTAGE';
+COMMENT ON COLUMN raw.franchise_retail_return.proddisc IS 'Source header: PRODDISC';
+COMMENT ON COLUMN raw.franchise_retail_return.proddocvalue IS 'Source header: PRODDOCVALUE';
+COMMENT ON COLUMN raw.franchise_retail_return.prodotherchargeamount IS 'Source header: PRODOTHERCHARGEAMOUNT';
+COMMENT ON COLUMN raw.franchise_retail_return.otherchargepercentage IS 'Source header: OTHERCHARGEPERCENTAGE';
+COMMENT ON COLUMN raw.franchise_retail_return.igstamount IS 'Source header: IGSTAMOUNT';
+COMMENT ON COLUMN raw.franchise_retail_return.otherchargepercentage1 IS 'Source header: OTHERCHARGEPERCENTAGE1';
+COMMENT ON COLUMN raw.franchise_retail_return.cgstamount IS 'Source header: CGSTAMOUNT';
+COMMENT ON COLUMN raw.franchise_retail_return.otherchargepercentage2 IS 'Source header: OTHERCHARGEPERCENTAGE2';
+COMMENT ON COLUMN raw.franchise_retail_return.sgstamount IS 'Source header: SGSTAMOUNT';
+COMMENT ON COLUMN raw.franchise_retail_return.prodassessablevalue IS 'Source header: PRODASSESSABLEVALUE';
+COMMENT ON COLUMN raw.franchise_retail_return.starttime IS 'Source header: STARTTIME';
+COMMENT ON COLUMN raw.franchise_retail_return.endtime IS 'Source header: ENDTIME';
+COMMENT ON COLUMN raw.franchise_retail_return.docirn IS 'Source header: DOCIRN';
+COMMENT ON COLUMN raw.franchise_retail_return.docackno IS 'Source header: DOCACKNO';
+COMMENT ON COLUMN raw.franchise_retail_return.docackdate IS 'Source header: DOCACKDATE';
+
+-- FRANCHISE_RETAIL_SALES
+CREATE TABLE raw.franchise_retail_sales (
+    batch_id           BIGINT  NOT NULL REFERENCES meta.load_batch (batch_id),
+    source_row_number  INTEGER NOT NULL,
+    channelname                              TEXT,
+    billnum                                  TEXT,
+    billdate                                 TEXT,
+    doccreateddate                           TEXT,
+    docrefnum                                TEXT,
+    docrefdate                               TEXT,
+    order_number                             TEXT,
+    order_date                               TEXT,
+    contactname                              TEXT,
+    loyaltycontactname                       TEXT,
+    representative                           TEXT,
+    gender                                   TEXT,
+    contactagegroupname                      TEXT,
+    loyaltycontactphone                      TEXT,
+    docdestcontactaddressstatecode           TEXT,
+    merchant                                 TEXT,
+    paymentgetway                            TEXT,
+    awb                                      TEXT,
+    payment_mode_account                     TEXT,
+    courier                                  TEXT,
+    gstn                                     TEXT,
+    prodnum                                  TEXT,
+    prodname                                 TEXT,
+    prodhsncode                              TEXT,
+    uomname                                  TEXT,
+    prodcontactqty                           TEXT,
+    prodcontactrate                          TEXT,
+    mrp                                      TEXT,
+    prodmrp                                  TEXT,
+    prodbeforedisc                           TEXT,
+    schemename                               TEXT,
+    proddiscpercentage                       TEXT,
+    proddisc                                 TEXT,
+    prodfamilyname                           TEXT,
+    prodcategoryname                         TEXT,
+    proddocvalue                             TEXT,
+    servicecharge                            TEXT,
+    prodotherchargeamount                    TEXT,
+    igst_percentage                          TEXT,
+    igst_amount                              TEXT,
+    cgst_percentage                          TEXT,
+    cgst_amount                              TEXT,
+    sgst_percentage                          TEXT,
+    sgst_amount                              TEXT,
+    cess_amount                              TEXT,
+    prodassessablevalue                      TEXT,
+    remarks                                  TEXT,
+    loyaltycontactbilladdress                TEXT,
+    bill_to_city                             TEXT,
+    billing_pincode                          TEXT,
+    ship_to_name                             TEXT,
+    shipaddreess                             TEXT,
+    ship_to_phoneno                          TEXT,
+    ship_to_email                            TEXT,
+    ship_to_city                             TEXT,
+    shipping_pincode                         TEXT,
+    docamount                                TEXT,
+    cr_number                                TEXT,
+    cr_amount                                TEXT,
+    docsourcename                            TEXT,
+    couponcode                               TEXT,
+    packing_material_qty                     TEXT,
+    cost_rate                                TEXT,
+    notes                                    TEXT,
+    product_group                            TEXT,
+    start_time                               TEXT,
+    end_time                                 TEXT,
+    retailordernum                           TEXT,
+    retailorderdate                          TEXT,
+    prodschemecode                           TEXT,
+    docirn                                   TEXT,
+    docackno                                 TEXT,
+    docackdate                               TEXT,
+    ewbnum                                   TEXT,
+    ewbdate                                  TEXT,
+    PRIMARY KEY (batch_id, source_row_number)
+);
+COMMENT ON TABLE raw.franchise_retail_sales IS 'As received from FRANCHISE_RETAIL_SALES. Contract: loader/contracts/FRANCHISE_RETAIL_SALES.json';
+COMMENT ON COLUMN raw.franchise_retail_sales.channelname IS 'Source header: CHANNELNAME';
+COMMENT ON COLUMN raw.franchise_retail_sales.billnum IS 'Source header: BILLNUM';
+COMMENT ON COLUMN raw.franchise_retail_sales.billdate IS 'Source header: BILLDATE';
+COMMENT ON COLUMN raw.franchise_retail_sales.doccreateddate IS 'Source header: DOCCREATEDDATE';
+COMMENT ON COLUMN raw.franchise_retail_sales.docrefnum IS 'Source header: DOCREFNUM';
+COMMENT ON COLUMN raw.franchise_retail_sales.docrefdate IS 'Source header: DOCREFDATE';
+COMMENT ON COLUMN raw.franchise_retail_sales.order_number IS 'Source header: ORDER NUMBER';
+COMMENT ON COLUMN raw.franchise_retail_sales.order_date IS 'Source header: ORDER DATE';
+COMMENT ON COLUMN raw.franchise_retail_sales.contactname IS 'Source header: CONTACTNAME';
+COMMENT ON COLUMN raw.franchise_retail_sales.loyaltycontactname IS 'Source header: LOYALTYCONTACTNAME';
+COMMENT ON COLUMN raw.franchise_retail_sales.representative IS 'Source header: REPRESENTATIVE';
+COMMENT ON COLUMN raw.franchise_retail_sales.gender IS 'Source header: GENDER';
+COMMENT ON COLUMN raw.franchise_retail_sales.contactagegroupname IS 'Source header: CONTACTAGEGROUPNAME';
+COMMENT ON COLUMN raw.franchise_retail_sales.loyaltycontactphone IS 'Source header: LoyaltyContactPhone';
+COMMENT ON COLUMN raw.franchise_retail_sales.docdestcontactaddressstatecode IS 'Source header: DOCDESTCONTACTADDRESSSTATECODE';
+COMMENT ON COLUMN raw.franchise_retail_sales.merchant IS 'Source header: MERCHANT';
+COMMENT ON COLUMN raw.franchise_retail_sales.paymentgetway IS 'Source header: PAYMENTGETWAY';
+COMMENT ON COLUMN raw.franchise_retail_sales.awb IS 'Source header: AWB';
+COMMENT ON COLUMN raw.franchise_retail_sales.payment_mode_account IS 'Source header: Payment mode/Account';
+COMMENT ON COLUMN raw.franchise_retail_sales.courier IS 'Source header: COURIER';
+COMMENT ON COLUMN raw.franchise_retail_sales.gstn IS 'Source header: GSTN';
+COMMENT ON COLUMN raw.franchise_retail_sales.prodnum IS 'Source header: PRODNUM';
+COMMENT ON COLUMN raw.franchise_retail_sales.prodname IS 'Source header: PRODNAME';
+COMMENT ON COLUMN raw.franchise_retail_sales.prodhsncode IS 'Source header: PRODHSNCODE';
+COMMENT ON COLUMN raw.franchise_retail_sales.uomname IS 'Source header: UOMNAME';
+COMMENT ON COLUMN raw.franchise_retail_sales.prodcontactqty IS 'Source header: PRODCONTACTQTY';
+COMMENT ON COLUMN raw.franchise_retail_sales.prodcontactrate IS 'Source header: PRODCONTACTRATE';
+COMMENT ON COLUMN raw.franchise_retail_sales.mrp IS 'Source header: MRP';
+COMMENT ON COLUMN raw.franchise_retail_sales.prodmrp IS 'Source header: PRODMRP';
+COMMENT ON COLUMN raw.franchise_retail_sales.prodbeforedisc IS 'Source header: PRODBEFOREDISC';
+COMMENT ON COLUMN raw.franchise_retail_sales.schemename IS 'Source header: SCHEMENAME';
+COMMENT ON COLUMN raw.franchise_retail_sales.proddiscpercentage IS 'Source header: PRODDISCPERCENTAGE';
+COMMENT ON COLUMN raw.franchise_retail_sales.proddisc IS 'Source header: PRODDISC';
+COMMENT ON COLUMN raw.franchise_retail_sales.prodfamilyname IS 'Source header: PRODFAMILYNAME';
+COMMENT ON COLUMN raw.franchise_retail_sales.prodcategoryname IS 'Source header: PRODCATEGORYNAME';
+COMMENT ON COLUMN raw.franchise_retail_sales.proddocvalue IS 'Source header: PRODDOCVALUE';
+COMMENT ON COLUMN raw.franchise_retail_sales.servicecharge IS 'Source header: SERVICECHARGE';
+COMMENT ON COLUMN raw.franchise_retail_sales.prodotherchargeamount IS 'Source header: PRODOTHERCHARGEAMOUNT';
+COMMENT ON COLUMN raw.franchise_retail_sales.igst_percentage IS 'Source header: IGST Percentage';
+COMMENT ON COLUMN raw.franchise_retail_sales.igst_amount IS 'Source header: IGST Amount';
+COMMENT ON COLUMN raw.franchise_retail_sales.cgst_percentage IS 'Source header: CGST Percentage';
+COMMENT ON COLUMN raw.franchise_retail_sales.cgst_amount IS 'Source header: CGST Amount';
+COMMENT ON COLUMN raw.franchise_retail_sales.sgst_percentage IS 'Source header: SGST Percentage';
+COMMENT ON COLUMN raw.franchise_retail_sales.sgst_amount IS 'Source header: SGST Amount';
+COMMENT ON COLUMN raw.franchise_retail_sales.cess_amount IS 'Source header: CESS Amount';
+COMMENT ON COLUMN raw.franchise_retail_sales.prodassessablevalue IS 'Source header: PRODASSESSABLEVALUE';
+COMMENT ON COLUMN raw.franchise_retail_sales.remarks IS 'Source header: Remarks';
+COMMENT ON COLUMN raw.franchise_retail_sales.loyaltycontactbilladdress IS 'Source header: LOYALTYCONTACTBILLADDRESS';
+COMMENT ON COLUMN raw.franchise_retail_sales.bill_to_city IS 'Source header: Bill To City';
+COMMENT ON COLUMN raw.franchise_retail_sales.billing_pincode IS 'Source header: BILLING PINCODE';
+COMMENT ON COLUMN raw.franchise_retail_sales.ship_to_name IS 'Source header: Ship To Name';
+COMMENT ON COLUMN raw.franchise_retail_sales.shipaddreess IS 'Source header: SHIPADDREESS';
+COMMENT ON COLUMN raw.franchise_retail_sales.ship_to_phoneno IS 'Source header: Ship To PhoneNo';
+COMMENT ON COLUMN raw.franchise_retail_sales.ship_to_email IS 'Source header: Ship To Email';
+COMMENT ON COLUMN raw.franchise_retail_sales.ship_to_city IS 'Source header: Ship To City';
+COMMENT ON COLUMN raw.franchise_retail_sales.shipping_pincode IS 'Source header: SHIPPING PINCODE';
+COMMENT ON COLUMN raw.franchise_retail_sales.docamount IS 'Source header: DOCAMOUNT';
+COMMENT ON COLUMN raw.franchise_retail_sales.cr_number IS 'Source header: Cr.Number';
+COMMENT ON COLUMN raw.franchise_retail_sales.cr_amount IS 'Source header: Cr.Amount';
+COMMENT ON COLUMN raw.franchise_retail_sales.docsourcename IS 'Source header: DOCSOURCENAME';
+COMMENT ON COLUMN raw.franchise_retail_sales.couponcode IS 'Source header: CouponCode';
+COMMENT ON COLUMN raw.franchise_retail_sales.packing_material_qty IS 'Source header: Packing Material Qty';
+COMMENT ON COLUMN raw.franchise_retail_sales.cost_rate IS 'Source header: Cost Rate';
+COMMENT ON COLUMN raw.franchise_retail_sales.notes IS 'Source header: Notes';
+COMMENT ON COLUMN raw.franchise_retail_sales.product_group IS 'Source header: Product Group';
+COMMENT ON COLUMN raw.franchise_retail_sales.start_time IS 'Source header: Start Time';
+COMMENT ON COLUMN raw.franchise_retail_sales.end_time IS 'Source header: End Time';
+COMMENT ON COLUMN raw.franchise_retail_sales.retailordernum IS 'Source header: RETAILORDERNUM';
+COMMENT ON COLUMN raw.franchise_retail_sales.retailorderdate IS 'Source header: RETAILORDERDATE';
+COMMENT ON COLUMN raw.franchise_retail_sales.prodschemecode IS 'Source header: PRODSCHEMECODE';
+COMMENT ON COLUMN raw.franchise_retail_sales.docirn IS 'Source header: DOCIRN';
+COMMENT ON COLUMN raw.franchise_retail_sales.docackno IS 'Source header: DOCACKNO';
+COMMENT ON COLUMN raw.franchise_retail_sales.docackdate IS 'Source header: DOCACKDATE';
+COMMENT ON COLUMN raw.franchise_retail_sales.ewbnum IS 'Source header: EWBNUM';
+COMMENT ON COLUMN raw.franchise_retail_sales.ewbdate IS 'Source header: EWBDATE';
+
 -- INSTAMART_INVENTORY
 CREATE TABLE raw.instamart_inventory (
     batch_id           BIGINT  NOT NULL REFERENCES meta.load_batch (batch_id),
