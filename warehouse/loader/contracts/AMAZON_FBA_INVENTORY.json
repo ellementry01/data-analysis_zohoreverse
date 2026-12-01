@@ -1,0 +1,115 @@
+{
+  "source_name": "AMAZON_FBA_INVENTORY",
+  "status": "verified",
+  "verified_against": "AMAZON_FBA_INVENTORY__API (Selling Partner API download of 1 Dec 2026, normalised)",
+  "layout": "TABLE",
+  "sheet": {
+    "name": "CSV"
+  },
+  "other_sheets": "must_be_empty",
+  "header_row": 1,
+  "column_match": "exact_set",
+  "expected_width": 24,
+  "unnamed_columns": [],
+  "columns": [
+    {
+      "header": "sku",
+      "column": "sku"
+    },
+    {
+      "header": "fnsku",
+      "column": "fnsku"
+    },
+    {
+      "header": "asin",
+      "column": "asin"
+    },
+    {
+      "header": "product-name",
+      "column": "product_name"
+    },
+    {
+      "header": "condition",
+      "column": "condition"
+    },
+    {
+      "header": "your-price",
+      "column": "your_price"
+    },
+    {
+      "header": "mfn-listing-exists",
+      "column": "mfn_listing_exists"
+    },
+    {
+      "header": "mfn-fulfillable-quantity",
+      "column": "mfn_fulfillable_quantity"
+    },
+    {
+      "header": "afn-listing-exists",
+      "column": "afn_listing_exists"
+    },
+    {
+      "header": "afn-warehouse-quantity",
+      "column": "afn_warehouse_quantity"
+    },
+    {
+      "header": "afn-fulfillable-quantity",
+      "column": "afn_fulfillable_quantity"
+    },
+    {
+      "header": "afn-unsellable-quantity",
+      "column": "afn_unsellable_quantity"
+    },
+    {
+      "header": "afn-reserved-quantity",
+      "column": "afn_reserved_quantity"
+    },
+    {
+      "header": "afn-total-quantity",
+      "column": "afn_total_quantity"
+    },
+    {
+      "header": "per-unit-volume",
+      "column": "per_unit_volume"
+    },
+    {
+      "header": "afn-inbound-working-quantity",
+      "column": "afn_inbound_working_quantity"
+    },
+    {
+      "header": "afn-inbound-shipped-quantity",
+      "column": "afn_inbound_shipped_quantity"
+    },
+    {
+      "header": "afn-inbound-receiving-quantity",
+      "column": "afn_inbound_receiving_quantity"
+    },
+    {
+      "header": "afn-researching-quantity",
+      "column": "afn_researching_quantity"
+    },
+    {
+      "header": "afn-reserved-future-supply",
+      "column": "afn_reserved_future_supply"
+    },
+    {
+      "header": "afn-future-supply-buyable",
+      "column": "afn_future_supply_buyable"
+    },
+    {
+      "header": "afn-fc-transfer-quantity",
+      "column": "afn_fc_transfer_quantity"
+    },
+    {
+      "header": "afn-onhand-buyable-quantity",
+      "column": "afn_onhand_buyable_quantity"
+    },
+    {
+      "header": "store",
+      "column": "store"
+    }
+  ],
+  "business_date": null,
+  "as_of_required": true,
+  "note": "Amazon's FBA inventory per listing SKU (GET_FBA_MYI_UNSUPPRESSED_INVENTORY_DATA through the Selling Partner API, converted to CSV by loader.normalise_amazon_api); --as-of = the day it was downloaded. Amazon's own count: shown next to the ERP's FBA stock, never added to it"
+}

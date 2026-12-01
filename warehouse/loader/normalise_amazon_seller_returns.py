@@ -5,7 +5,8 @@ one CSV in the AMAZON_SELLER_RETURNS contract layout: one row per return request
     python -m loader.normalise_amazon_seller_returns <folder or .tsv files...> <out.csv> [--log NORMALISE_LOG.tsv]
 
 What changes, and nothing else:
-  * header names are trimmed (the report writes " Merchant SKU" with a leading space);
+  * header names are trimmed (the report writes " Merchant SKU" with a leading space); the API's spellings of four
+    headers ('Merchant RMA ID', 'A-to-Z Claim', 'Return Reason', 'SafeT claim id') become the Seller Central ones;
   * the three date columns ("Order date", "Return request date", "Return delivery date") are rewritten from
     01-Apr-2025 to 2025-04-01;
   * values that are only spaces become empty;
@@ -28,6 +29,10 @@ HEADERS = ["Order ID", "Order date", "Return request date", "Return request stat
            "SafeT Action reason", "SafeT claim ID", "SafeT claim state", "SafeT claim creation time",
            "SafeT claim reimbursement amount", "Refunded Amount", "Category", "Order Item ID"]
 DATE_COLUMNS = ("Order date", "Return request date", "Return delivery date")
+# The same report through the Selling Partner API (GET_FLAT_FILE_RETURNS_DATA_BY_RETURN_DATE, 1 Dec 2026) spells four
+# headers differently; they are read as the Seller Central names.
+API_HEADERS = {"Merchant RMA ID": "Seller RMA ID", "A-to-Z Claim": "A-to-z claim", "Return Reason": "Return reason",
+               "SafeT claim id": "SafeT claim ID"}
 
 
 class LayoutError(Exception):
@@ -50,7 +55,7 @@ def read_report(path: Path) -> list[list[str]]:
     rows = list(csv.reader(text.splitlines(), delimiter="\t"))
     if not rows:
         raise LayoutError(f"{path.name}: empty file")
-    header = [h.strip() for h in rows[0]]
+    header = [API_HEADERS.get(h.strip(), h.strip()) for h in rows[0]]
     if header != HEADERS:
         missing = [h for h in HEADERS if h not in header]
         extra = [h for h in header if h not in HEADERS]

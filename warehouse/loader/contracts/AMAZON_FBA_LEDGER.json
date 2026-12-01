@@ -1,0 +1,106 @@
+{
+  "source_name": "AMAZON_FBA_LEDGER",
+  "status": "verified",
+  "verified_against": "AMAZON_FBA_LEDGER__API (Selling Partner API download of 1 Dec 2026, normalised)",
+  "layout": "TABLE",
+  "sheet": {
+    "name": "CSV"
+  },
+  "other_sheets": "must_be_empty",
+  "header_row": 1,
+  "column_match": "exact_set",
+  "expected_width": 21,
+  "unnamed_columns": [],
+  "columns": [
+    {
+      "header": "Date",
+      "column": "date"
+    },
+    {
+      "header": "FNSKU",
+      "column": "fnsku"
+    },
+    {
+      "header": "ASIN",
+      "column": "asin"
+    },
+    {
+      "header": "MSKU",
+      "column": "msku"
+    },
+    {
+      "header": "Title",
+      "column": "title"
+    },
+    {
+      "header": "Disposition",
+      "column": "disposition"
+    },
+    {
+      "header": "Starting Warehouse Balance",
+      "column": "starting_warehouse_balance"
+    },
+    {
+      "header": "In Transit Between Warehouses",
+      "column": "in_transit_between_warehouses"
+    },
+    {
+      "header": "Receipts",
+      "column": "receipts"
+    },
+    {
+      "header": "Customer Shipments",
+      "column": "customer_shipments"
+    },
+    {
+      "header": "Customer Returns",
+      "column": "customer_returns"
+    },
+    {
+      "header": "Vendor Returns",
+      "column": "vendor_returns"
+    },
+    {
+      "header": "Warehouse Transfer In/Out",
+      "column": "warehouse_transfer_in_out"
+    },
+    {
+      "header": "Found",
+      "column": "found"
+    },
+    {
+      "header": "Lost",
+      "column": "lost"
+    },
+    {
+      "header": "Damaged",
+      "column": "damaged"
+    },
+    {
+      "header": "Disposed",
+      "column": "disposed"
+    },
+    {
+      "header": "Other Events",
+      "column": "other_events"
+    },
+    {
+      "header": "Ending Warehouse Balance",
+      "column": "ending_warehouse_balance"
+    },
+    {
+      "header": "Unknown Events",
+      "column": "unknown_events"
+    },
+    {
+      "header": "Location",
+      "column": "location"
+    }
+  ],
+  "business_date": {
+    "header": "Date",
+    "format": "text_ymd"
+  },
+  "as_of_required": false,
+  "note": "Amazon's FBA inventory ledger summary, daily per Amazon warehouse (Location) and condition (Disposition) (GET_LEDGER_SUMMARY_VIEW_DATA, aggregateByLocation=FC; dates rewritten from mm/dd/yyyy by loader.normalise_amazon_api)"
+}

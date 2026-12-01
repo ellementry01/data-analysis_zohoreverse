@@ -31,7 +31,9 @@ ALLOWED = {"ERP_INVENTORY_SNAPSHOT", "ERP_PURCHASE_ORDER", "ERP_RETAIL_SALES", "
            "ERP_STOCK_LISTING", "ERP_GOODS_IN_TRANSIT", "ERP_PURCHASE_GRN", "ERP_ISSUE_TO_CHANNEL", "ERP_RECEIPT_FROM_CHANNEL",
            "ERP_PENDING_PO", "ERP_PRODUCT_MASTER_LIST",   # 2.20
            # quick-commerce portal downloads, converted to these contracts by loader.normalise_qc_portals (30 Nov 2026)
-           "BLINKIT_SALES", "BLINKIT_INVENTORY", "INSTAMART_SALES", "INSTAMART_INVENTORY"}
+           "BLINKIT_SALES", "BLINKIT_INVENTORY", "INSTAMART_SALES", "INSTAMART_INVENTORY",
+           # Amazon Selling Partner API reports, converted by loader.normalise_amazon_api (1 Dec 2026, schema 2.26)
+           "AMAZON_CUSTOMER_RETURNS", "AMAZON_SELLER_RETURNS", "AMAZON_FBA_INVENTORY", "AMAZON_FBA_LEDGER"}
 # Sources the daily export only collects (sidecar says load=false, or no contract yet): kept under exports/_collected/<source>/,
 # never added to the manifest, so the loader is not stopped by a layout it does not know yet.
 COLLECT_ONLY = {"ERP_PURCHASE_ORDER", "ERP_ITEM_MASTER"}     # raw layouts differ from the hand-edited files their contracts were made from
