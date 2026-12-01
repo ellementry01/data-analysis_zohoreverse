@@ -45,7 +45,9 @@ IMPORTS = [("v_purchase_order_lines", "purchase_order_lines"),     # 2.4: every 
            ("v_platform_stock_latest", "platform_stock_latest"),
            # 2.26: Amazon's own count of the FBA stock (Selling Partner API), beside the ERP's; never added to our stock
            ("v_amazon_fba_inventory_latest", "amazon_fba_inventory_latest"),
-           ("v_amazon_fba_stock_check", "amazon_fba_stock_check")]
+           ("v_amazon_fba_stock_check", "amazon_fba_stock_check"),
+           # 2.27: sub-brand stock (DFAL, Amazon-only sub-brand): sellable but kept apart from Ellementry's stock tiles
+           ("v_sub_brand_stock_latest", "sub_brand_stock_latest")]
 # The whole sales_segment expression (net_sales_daily, sales_orders_daily). 26 Nov 2026 (COO review fix 1): quick-commerce
 # partners are their net SALES (sale-or-return), not "returns"; franchise and shop-in-shop partners (2.15) get their own segments
 # instead of falling into "B2B - other".
@@ -190,6 +192,11 @@ def main() -> int:
          "description": SRC + ". Units the platforms hold (Blinkit feeder warehouses + dark stores, Instamart facilities), from "
                               "their latest daily stock report. Not our stock: kept out of the stock tiles (owner, 30 Nov 2026).",
          "synonyms": ["blinkit stock", "instamart stock", "platform stock", "stock at instamart"], "format": "number", "higher_is_better": True},
+        {"name": "sub_brand_stock_units", "label": "Sub-brand stock (DFAL)", "dataset_id": ds("sub_brand_stock_latest"),
+         "expression": "SUM(sellable_qty)", "filters": [],
+         "description": SRC + ". Sellable units of Ellementry's sub-brand DFAL (sold only on Amazon; closed for now, will restart), "
+                              "from the latest ERP stock report. Kept apart from Ellementry stock (owner, 1 Dec 2026).",
+         "synonyms": ["dfal stock", "sub brand stock", "essential dfal"], "format": "number", "higher_is_better": True},
         {"name": "qc_sell_out_value", "label": "Quick-commerce sell-out value (consumer prices)", "dataset_id": ds("quick_commerce_sell_out_daily"),
          "expression": "SUM(selling_value)", "filters": [],
          "description": SRC + ". What consumers paid on the platform (Instamart reports GMV at MRP). Demand, never our revenue (BR-024).",
