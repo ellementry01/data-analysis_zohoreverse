@@ -104,6 +104,7 @@
 | Platform stock (Blinkit / Instamart) stays out of the own-stock views and tiles, in its own view `mart.v_platform_stock_latest` (owner, 30 Nov 2026; schema 2.24) | It is the platforms' stock, not ours to sell |
 | The owner's product range master (`PRODUCT_RANGE`, Nov 2026 file) decides which products we sell: Keep = CONTINUED, Remove or not in it = DISCONTINUED (owner, 1 Dec 2026; schema 2.25) | "The current selling products are only those marked Keep"; the September master decides only while no range master is loaded |
 | Four platform items matched by the owner (1 Dec 2026): Instamart 907995 = WDDEA3333, 995811 = WDDEA3332, 977492 = WDTEA0968; Blinkit 10219295 = SWSWA2580 (`platform_item_sku.csv`, matched_by OWNER) | Same names; for Blinkit the MRP 1950 (SWETA1664 is 1450 and discontinued) |
+| Amazon through the Selling Partner API (1 Dec 2026; schema 2.26): app "Ellementry Analytics" (was Price Checker; the account's 10-app limit), returns with reasons into the existing returns sources, Amazon's FBA stock count shown beside the ERP's and never added to it; location XXXB = Seller Flex at Bagru | Expand already brings Amazon sales; the API adds reasons and Amazon's own stock count. Owner chose the app (not 'daily sales', not 'Ellementry test') |
 
 ## Gotchas
 - **Windows Smart App Control (on, enforce mode) blocks SQLAlchemy's compiled modules** in `analytics/backend/.venv` (26 Nov 2026,

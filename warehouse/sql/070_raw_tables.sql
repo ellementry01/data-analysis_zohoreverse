@@ -40,6 +40,112 @@ COMMENT ON COLUMN raw.amazon_customer_returns.reason IS 'Source header: reason';
 COMMENT ON COLUMN raw.amazon_customer_returns.license_plate_number IS 'Source header: license-plate-number';
 COMMENT ON COLUMN raw.amazon_customer_returns.customer_comments IS 'Source header: customer-comments';
 
+-- AMAZON_FBA_INVENTORY
+CREATE TABLE raw.amazon_fba_inventory (
+    batch_id           BIGINT  NOT NULL REFERENCES meta.load_batch (batch_id),
+    source_row_number  INTEGER NOT NULL,
+    sku                                      TEXT,
+    fnsku                                    TEXT,
+    asin                                     TEXT,
+    product_name                             TEXT,
+    condition                                TEXT,
+    your_price                               TEXT,
+    mfn_listing_exists                       TEXT,
+    mfn_fulfillable_quantity                 TEXT,
+    afn_listing_exists                       TEXT,
+    afn_warehouse_quantity                   TEXT,
+    afn_fulfillable_quantity                 TEXT,
+    afn_unsellable_quantity                  TEXT,
+    afn_reserved_quantity                    TEXT,
+    afn_total_quantity                       TEXT,
+    per_unit_volume                          TEXT,
+    afn_inbound_working_quantity             TEXT,
+    afn_inbound_shipped_quantity             TEXT,
+    afn_inbound_receiving_quantity           TEXT,
+    afn_researching_quantity                 TEXT,
+    afn_reserved_future_supply               TEXT,
+    afn_future_supply_buyable                TEXT,
+    afn_fc_transfer_quantity                 TEXT,
+    afn_onhand_buyable_quantity              TEXT,
+    store                                    TEXT,
+    PRIMARY KEY (batch_id, source_row_number)
+);
+COMMENT ON TABLE raw.amazon_fba_inventory IS 'As received from AMAZON_FBA_INVENTORY. Contract: loader/contracts/AMAZON_FBA_INVENTORY.json';
+COMMENT ON COLUMN raw.amazon_fba_inventory.sku IS 'Source header: sku';
+COMMENT ON COLUMN raw.amazon_fba_inventory.fnsku IS 'Source header: fnsku';
+COMMENT ON COLUMN raw.amazon_fba_inventory.asin IS 'Source header: asin';
+COMMENT ON COLUMN raw.amazon_fba_inventory.product_name IS 'Source header: product-name';
+COMMENT ON COLUMN raw.amazon_fba_inventory.condition IS 'Source header: condition';
+COMMENT ON COLUMN raw.amazon_fba_inventory.your_price IS 'Source header: your-price';
+COMMENT ON COLUMN raw.amazon_fba_inventory.mfn_listing_exists IS 'Source header: mfn-listing-exists';
+COMMENT ON COLUMN raw.amazon_fba_inventory.mfn_fulfillable_quantity IS 'Source header: mfn-fulfillable-quantity';
+COMMENT ON COLUMN raw.amazon_fba_inventory.afn_listing_exists IS 'Source header: afn-listing-exists';
+COMMENT ON COLUMN raw.amazon_fba_inventory.afn_warehouse_quantity IS 'Source header: afn-warehouse-quantity';
+COMMENT ON COLUMN raw.amazon_fba_inventory.afn_fulfillable_quantity IS 'Source header: afn-fulfillable-quantity';
+COMMENT ON COLUMN raw.amazon_fba_inventory.afn_unsellable_quantity IS 'Source header: afn-unsellable-quantity';
+COMMENT ON COLUMN raw.amazon_fba_inventory.afn_reserved_quantity IS 'Source header: afn-reserved-quantity';
+COMMENT ON COLUMN raw.amazon_fba_inventory.afn_total_quantity IS 'Source header: afn-total-quantity';
+COMMENT ON COLUMN raw.amazon_fba_inventory.per_unit_volume IS 'Source header: per-unit-volume';
+COMMENT ON COLUMN raw.amazon_fba_inventory.afn_inbound_working_quantity IS 'Source header: afn-inbound-working-quantity';
+COMMENT ON COLUMN raw.amazon_fba_inventory.afn_inbound_shipped_quantity IS 'Source header: afn-inbound-shipped-quantity';
+COMMENT ON COLUMN raw.amazon_fba_inventory.afn_inbound_receiving_quantity IS 'Source header: afn-inbound-receiving-quantity';
+COMMENT ON COLUMN raw.amazon_fba_inventory.afn_researching_quantity IS 'Source header: afn-researching-quantity';
+COMMENT ON COLUMN raw.amazon_fba_inventory.afn_reserved_future_supply IS 'Source header: afn-reserved-future-supply';
+COMMENT ON COLUMN raw.amazon_fba_inventory.afn_future_supply_buyable IS 'Source header: afn-future-supply-buyable';
+COMMENT ON COLUMN raw.amazon_fba_inventory.afn_fc_transfer_quantity IS 'Source header: afn-fc-transfer-quantity';
+COMMENT ON COLUMN raw.amazon_fba_inventory.afn_onhand_buyable_quantity IS 'Source header: afn-onhand-buyable-quantity';
+COMMENT ON COLUMN raw.amazon_fba_inventory.store IS 'Source header: store';
+
+-- AMAZON_FBA_LEDGER
+CREATE TABLE raw.amazon_fba_ledger (
+    batch_id           BIGINT  NOT NULL REFERENCES meta.load_batch (batch_id),
+    source_row_number  INTEGER NOT NULL,
+    date                                     TEXT,
+    fnsku                                    TEXT,
+    asin                                     TEXT,
+    msku                                     TEXT,
+    title                                    TEXT,
+    disposition                              TEXT,
+    starting_warehouse_balance               TEXT,
+    in_transit_between_warehouses            TEXT,
+    receipts                                 TEXT,
+    customer_shipments                       TEXT,
+    customer_returns                         TEXT,
+    vendor_returns                           TEXT,
+    warehouse_transfer_in_out                TEXT,
+    found                                    TEXT,
+    lost                                     TEXT,
+    damaged                                  TEXT,
+    disposed                                 TEXT,
+    other_events                             TEXT,
+    ending_warehouse_balance                 TEXT,
+    unknown_events                           TEXT,
+    location                                 TEXT,
+    PRIMARY KEY (batch_id, source_row_number)
+);
+COMMENT ON TABLE raw.amazon_fba_ledger IS 'As received from AMAZON_FBA_LEDGER. Contract: loader/contracts/AMAZON_FBA_LEDGER.json';
+COMMENT ON COLUMN raw.amazon_fba_ledger.date IS 'Source header: Date';
+COMMENT ON COLUMN raw.amazon_fba_ledger.fnsku IS 'Source header: FNSKU';
+COMMENT ON COLUMN raw.amazon_fba_ledger.asin IS 'Source header: ASIN';
+COMMENT ON COLUMN raw.amazon_fba_ledger.msku IS 'Source header: MSKU';
+COMMENT ON COLUMN raw.amazon_fba_ledger.title IS 'Source header: Title';
+COMMENT ON COLUMN raw.amazon_fba_ledger.disposition IS 'Source header: Disposition';
+COMMENT ON COLUMN raw.amazon_fba_ledger.starting_warehouse_balance IS 'Source header: Starting Warehouse Balance';
+COMMENT ON COLUMN raw.amazon_fba_ledger.in_transit_between_warehouses IS 'Source header: In Transit Between Warehouses';
+COMMENT ON COLUMN raw.amazon_fba_ledger.receipts IS 'Source header: Receipts';
+COMMENT ON COLUMN raw.amazon_fba_ledger.customer_shipments IS 'Source header: Customer Shipments';
+COMMENT ON COLUMN raw.amazon_fba_ledger.customer_returns IS 'Source header: Customer Returns';
+COMMENT ON COLUMN raw.amazon_fba_ledger.vendor_returns IS 'Source header: Vendor Returns';
+COMMENT ON COLUMN raw.amazon_fba_ledger.warehouse_transfer_in_out IS 'Source header: Warehouse Transfer In/Out';
+COMMENT ON COLUMN raw.amazon_fba_ledger.found IS 'Source header: Found';
+COMMENT ON COLUMN raw.amazon_fba_ledger.lost IS 'Source header: Lost';
+COMMENT ON COLUMN raw.amazon_fba_ledger.damaged IS 'Source header: Damaged';
+COMMENT ON COLUMN raw.amazon_fba_ledger.disposed IS 'Source header: Disposed';
+COMMENT ON COLUMN raw.amazon_fba_ledger.other_events IS 'Source header: Other Events';
+COMMENT ON COLUMN raw.amazon_fba_ledger.ending_warehouse_balance IS 'Source header: Ending Warehouse Balance';
+COMMENT ON COLUMN raw.amazon_fba_ledger.unknown_events IS 'Source header: Unknown Events';
+COMMENT ON COLUMN raw.amazon_fba_ledger.location IS 'Source header: Location';
+
 -- AMAZON_SELLER_RETURNS
 CREATE TABLE raw.amazon_seller_returns (
     batch_id           BIGINT  NOT NULL REFERENCES meta.load_batch (batch_id),

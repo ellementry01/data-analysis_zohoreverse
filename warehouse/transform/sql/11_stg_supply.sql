@@ -268,3 +268,39 @@ SELECT r.batch_id, r.source_row_number, b.as_of_date AS snapshot_date, btrim(r.d
 FROM raw.erp_goods_in_transit r JOIN b ON b.batch_id = r.batch_id
 LEFT JOIN issue i ON i.document_number = btrim(r.docnum)
 WHERE nullif(btrim(r.docnum), '') IS NOT NULL;
+
+-- Amazon FBA inventory (2.26, Selling Partner API): Amazon's own count per listing SKU; per as-of date the latest batch wins.
+-- Listing SKUs carry suffixes that are not part of our item code (-FBA, -FBA1, __fba, -GBL, _New, -V): stripped, as for
+-- the Amazon returns.
+DROP TABLE IF EXISTS stg.amazon_fba_inventory;
+CREATE TABLE stg.amazon_fba_inventory AS
+WITH b AS (SELECT DISTINCT ON (as_of_date) batch_id, as_of_date FROM meta.load_batch
+           WHERE source_name = 'AMAZON_FBA_INVENTORY' AND status = 'LOADED' ORDER BY as_of_date, batch_id DESC)
+SELECT r.batch_id, r.source_row_number, b.as_of_date AS snapshot_date, btrim(r.sku) AS source_sku_code,
+       stg.sku(regexp_replace(btrim(r.sku), '([-_]+(fba[0-9]*|gbl|new|v))+$', '', 'i')) AS sku_code,
+       nullif(btrim(r.fnsku), '') AS fnsku, nullif(btrim(r.asin), '') AS asin, nullif(btrim(r.condition), '') AS item_condition,
+       stg.num(r.afn_fulfillable_quantity) AS fulfillable_qty, stg.num(r.afn_reserved_quantity) AS reserved_qty,
+       stg.num(r.afn_unsellable_quantity) AS unsellable_qty, stg.num(r.afn_researching_quantity) AS researching_qty,
+       coalesce(stg.num(r.afn_inbound_working_quantity), 0) + coalesce(stg.num(r.afn_inbound_shipped_quantity), 0)
+         + coalesce(stg.num(r.afn_inbound_receiving_quantity), 0) AS inbound_qty,
+       stg.num(r.afn_warehouse_quantity) AS warehouse_qty, stg.num(r.afn_total_quantity) AS total_qty
+FROM raw.amazon_fba_inventory r JOIN b ON b.batch_id = r.batch_id
+WHERE nullif(btrim(r.sku), '') IS NOT NULL;
+
+-- Amazon FBA inventory ledger (2.26): the daily files overlap (the last 7 days), so per ledger day the latest batch wins.
+DROP TABLE IF EXISTS stg.amazon_fba_ledger;
+CREATE TABLE stg.amazon_fba_ledger AS
+WITH src AS (
+    SELECT r.*, r."date"::DATE AS ledger_date
+    FROM raw.amazon_fba_ledger r JOIN meta.load_batch lb ON lb.batch_id = r.batch_id AND lb.status = 'LOADED'),
+ranked AS (SELECT s.*, max(s.batch_id) OVER (PARTITION BY s.ledger_date) AS latest_batch FROM src s)
+SELECT batch_id, source_row_number, ledger_date, upper(btrim(location)) AS fulfilment_centre, btrim(msku) AS source_sku_code,
+       stg.sku(regexp_replace(btrim(msku), '([-_]+(fba[0-9]*|gbl|new|v))+$', '', 'i')) AS sku_code,
+       nullif(btrim(fnsku), '') AS fnsku, upper(btrim(disposition)) AS disposition,
+       stg.num(starting_warehouse_balance) AS starting_qty, stg.num(in_transit_between_warehouses) AS in_transit_between_warehouses_qty,
+       stg.num(receipts) AS receipts_qty, stg.num(customer_shipments) AS customer_shipments_qty,
+       stg.num(customer_returns) AS customer_returns_qty, stg.num(vendor_returns) AS vendor_returns_qty,
+       stg.num(warehouse_transfer_in_out) AS warehouse_transfer_qty, stg.num(found) AS found_qty, stg.num(lost) AS lost_qty,
+       stg.num(damaged) AS damaged_qty, stg.num(disposed) AS disposed_qty, stg.num(other_events) AS other_events_qty,
+       stg.num(unknown_events) AS unknown_events_qty, stg.num(ending_warehouse_balance) AS ending_qty
+FROM ranked WHERE batch_id = latest_batch AND nullif(btrim(msku), '') IS NOT NULL;

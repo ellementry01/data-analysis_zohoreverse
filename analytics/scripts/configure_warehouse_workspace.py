@@ -42,7 +42,10 @@ IMPORTS = [("v_purchase_order_lines", "purchase_order_lines"),     # 2.4: every 
            ("v_stock_status_latest", "stock_status_latest"),
            ("v_goods_in_transit", "goods_in_transit"),
            # 2.24: stock held by Blinkit / Instamart (their daily reports); not ours, so never in the stock tiles
-           ("v_platform_stock_latest", "platform_stock_latest")]
+           ("v_platform_stock_latest", "platform_stock_latest"),
+           # 2.26: Amazon's own count of the FBA stock (Selling Partner API), beside the ERP's; never added to our stock
+           ("v_amazon_fba_inventory_latest", "amazon_fba_inventory_latest"),
+           ("v_amazon_fba_stock_check", "amazon_fba_stock_check")]
 # The whole sales_segment expression (net_sales_daily, sales_orders_daily). 26 Nov 2026 (COO review fix 1): quick-commerce
 # partners are their net SALES (sale-or-return), not "returns"; franchise and shop-in-shop partners (2.15) get their own segments
 # instead of falling into "B2B - other".

@@ -98,6 +98,49 @@ JOIN core.dim_product p ON p.product_key = s.product_key
 JOIN core.dim_date d ON d.date_key = s.snapshot_date_key
 GROUP BY 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 13, p.current_mrp, d.calendar_date;
 
+-- 2.26: Amazon's own count of our FBA stock, per product, from the newest Amazon FBA inventory report (Selling Partner
+-- API). Amazon's view of stock the ERP already holds at its FBA_* locations: shown beside it, never added to our stock.
+CREATE OR REPLACE VIEW mart.v_amazon_fba_inventory_latest AS
+WITH latest AS (SELECT max(snapshot_date_key) AS snapshot_date_key FROM core.fact_amazon_fba_inventory)
+SELECT CASE WHEN p.is_unknown_member THEN a.source_sku_code ELSE p.sku_code END::VARCHAR(80) AS sku_code,
+       CASE WHEN p.is_unknown_member THEN 'Not matched to our SKU' ELSE p.product_name END AS product_name,
+       p.lifecycle_status, coalesce(p.category, 'Uncategorised')::VARCHAR(100) AS category_label,
+       sum(a.fulfillable_qty) AS fulfillable_qty, sum(a.reserved_qty) AS reserved_qty, sum(a.unsellable_qty) AS unsellable_qty,
+       sum(a.researching_qty) AS researching_qty, sum(a.inbound_qty) AS inbound_qty, sum(a.warehouse_qty) AS warehouse_qty,
+       sum(a.total_qty) AS total_qty, sum(a.fulfillable_qty) * nullif(p.current_cost, 0) AS fulfillable_value_cost,
+       d.calendar_date AS as_of_date
+FROM core.fact_amazon_fba_inventory a
+JOIN latest lt ON lt.snapshot_date_key = a.snapshot_date_key
+JOIN core.dim_product p ON p.product_key = a.product_key
+JOIN core.dim_date d ON d.date_key = a.snapshot_date_key
+GROUP BY 1, 2, 3, 4, p.current_cost, d.calendar_date;
+
+-- 2.26: per Amazon warehouse, Amazon's units at the end of the newest complete ledger day (the newest day in the ledger
+-- is often still being filled, so the day before it is used) next to the ERP's stock at the matching FBA_<code> location.
+-- Amazon's location XXXB is Seller Flex, the stock Amazon sells from our own Bagru site (its shipments equal the Amazon
+-- Seller Flex sales, checked 24-28 Nov 2026): the ERP counts that stock under Bagru, so it is labelled and not compared.
+CREATE OR REPLACE VIEW mart.v_amazon_fba_stock_check AS
+WITH day AS (SELECT max(ledger_date_key) AS k FROM core.fact_amazon_fba_ledger
+             WHERE ledger_date_key < (SELECT max(ledger_date_key) FROM core.fact_amazon_fba_ledger)),
+amz AS (SELECT f.fulfilment_centre, CASE WHEN f.fulfilment_centre = 'XXXB' THEN 'SELLER_FLEX' ELSE 'FBA_' || f.fulfilment_centre END AS location_code,
+               sum(f.ending_qty) FILTER (WHERE f.disposition = 'SELLABLE') AS amazon_sellable_qty,
+               sum(f.ending_qty) FILTER (WHERE f.disposition <> 'SELLABLE') AS amazon_unsellable_qty,
+               sum(f.ending_qty) AS amazon_total_qty
+        FROM core.fact_amazon_fba_ledger f WHERE f.ledger_date_key = (SELECT k FROM day) GROUP BY 1, 2),
+erp AS (SELECT location_code, location_name, is_active, sum(on_hand_qty) AS erp_qty, max(as_of_date) AS erp_as_of_date
+        FROM mart.v_stock_position_latest WHERE location_type = 'AMAZON_FBA' GROUP BY 1, 2, 3)
+SELECT coalesce(a.location_code, e.location_code)::VARCHAR(40) AS location_code,
+       coalesce(a.fulfilment_centre, substr(e.location_code, 5))::VARCHAR(20) AS fulfilment_centre, e.location_name, e.is_active,
+       coalesce(a.amazon_sellable_qty, 0) AS amazon_sellable_qty, coalesce(a.amazon_unsellable_qty, 0) AS amazon_unsellable_qty,
+       coalesce(a.amazon_total_qty, 0) AS amazon_total_qty,
+       CASE WHEN a.fulfilment_centre = 'XXXB' THEN NULL ELSE coalesce(e.erp_qty, 0) END AS erp_qty,
+       CASE WHEN a.fulfilment_centre = 'XXXB' THEN NULL ELSE coalesce(a.amazon_total_qty, 0) - coalesce(e.erp_qty, 0) END AS difference_qty,
+       (SELECT calendar_date FROM core.dim_date WHERE date_key = (SELECT k FROM day)) AS amazon_as_of_date, e.erp_as_of_date,
+       CASE WHEN a.fulfilment_centre = 'XXXB' THEN 'Seller Flex: our Bagru site (ERP counts it under Bagru)'
+            WHEN e.location_code IS NULL THEN 'Amazon warehouse not in the ERP'
+            WHEN a.location_code IS NULL THEN 'No Amazon stock reported' ELSE 'In both' END AS match_status
+FROM amz a FULL JOIN erp e ON e.location_code = a.location_code;
+
 -- Transfers sent but not yet received (OUT line with no IN line for the same document and SKU).
 -- 2.4: shipments to Amazon FBA are received by Amazon, which never posts an ERP inward entry (G-007). They are split
 -- out (destination_group) so "not received" at own locations stands out as the real exception.

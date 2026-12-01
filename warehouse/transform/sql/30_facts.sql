@@ -22,6 +22,8 @@ DELETE FROM core.fact_partner_sellout;
 DELETE FROM core.fact_inventory_snapshot;
 DELETE FROM core.fact_stock_status;
 DELETE FROM core.fact_goods_in_transit;
+DELETE FROM core.fact_amazon_fba_inventory;
+DELETE FROM core.fact_amazon_fba_ledger;
 
 -- lookups: every mapping resolved to a dimension key once
 CREATE TEMP TABLE lk_loc ON COMMIT DROP AS
@@ -272,6 +274,29 @@ SELECT stg.date_key(g.snapshot_date), g.document_number, stg.date_key(g.document
        coalesce(g.source_sku_code, '#NO_SKU'), g.qty, g.value, g.batch_id, g.source_row_number
 FROM stg.goods_in_transit g LEFT JOIN core.dim_product p ON p.sku_code = g.sku_code
 WHERE g.snapshot_date BETWEEN (SELECT period_start FROM ctx) - 1 AND (SELECT period_end FROM ctx) + 1 AND coalesce(g.qty, 0) <> 0;
+
+-- Amazon's own count of the FBA stock (2.26): never added to our stock (the ERP holds it at its FBA_* locations). Listing
+-- SKUs without a match go to the Unknown product (-1) with the SKU kept; an Amazon warehouse the ERP has no FBA_<code>
+-- location for goes to the Unknown location with its code kept.
+INSERT INTO core.fact_amazon_fba_inventory (snapshot_date_key, product_key, source_sku_code, fnsku, asin, item_condition, fulfillable_qty,
+    reserved_qty, unsellable_qty, researching_qty, inbound_qty, warehouse_qty, total_qty, batch_id, source_row_number)
+SELECT stg.date_key(a.snapshot_date), coalesce(p.product_key, -1), a.source_sku_code, a.fnsku, a.asin, a.item_condition, a.fulfillable_qty,
+       a.reserved_qty, a.unsellable_qty, a.researching_qty, a.inbound_qty, a.warehouse_qty, a.total_qty, a.batch_id, a.source_row_number
+FROM stg.amazon_fba_inventory a LEFT JOIN core.dim_product p ON p.sku_code = a.sku_code
+WHERE a.snapshot_date BETWEEN (SELECT period_start FROM ctx) - 1 AND (SELECT period_end FROM ctx) + 1;
+
+INSERT INTO core.fact_amazon_fba_ledger (ledger_date_key, fulfilment_centre, location_key, product_key, source_sku_code, fnsku, disposition,
+    starting_qty, in_transit_between_warehouses_qty, receipts_qty, customer_shipments_qty, customer_returns_qty, vendor_returns_qty,
+    warehouse_transfer_qty, found_qty, lost_qty, damaged_qty, disposed_qty, other_events_qty, unknown_events_qty, ending_qty,
+    batch_id, source_row_number)
+SELECT stg.date_key(l.ledger_date), l.fulfilment_centre, coalesce(dl.location_key, -1), coalesce(p.product_key, -1), l.source_sku_code,
+       l.fnsku, coalesce(l.disposition, 'UNKNOWN'), l.starting_qty, l.in_transit_between_warehouses_qty, l.receipts_qty,
+       l.customer_shipments_qty, l.customer_returns_qty, l.vendor_returns_qty, l.warehouse_transfer_qty, l.found_qty, l.lost_qty,
+       l.damaged_qty, l.disposed_qty, l.other_events_qty, l.unknown_events_qty, l.ending_qty, l.batch_id, l.source_row_number
+FROM stg.amazon_fba_ledger l
+LEFT JOIN core.dim_product p ON p.sku_code = l.sku_code
+LEFT JOIN core.dim_location dl ON dl.location_code = 'FBA_' || l.fulfilment_centre
+WHERE l.ledger_date BETWEEN (SELECT period_start FROM ctx) AND (SELECT period_end FROM ctx) + 1;
 
 -- --------------------------------------------------------------------- shipments (WMS dispatch, BR-017)
 -- One row per outbound delivery. Channel from Site Location (ref.channel_alias), falling back to the channel of the
