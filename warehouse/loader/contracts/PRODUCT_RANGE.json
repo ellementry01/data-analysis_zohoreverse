@@ -1,0 +1,103 @@
+{
+  "source_name": "PRODUCT_RANGE",
+  "status": "verified",
+  "verified_against": "PRODUCT_RANGE__2026-11-19.csv (owner's master 'NEw mastor - Nov -2026.xlsx', normalised by loader.normalise_product_range)",
+  "layout": "TABLE",
+  "sheet": {
+    "name": "CSV"
+  },
+  "other_sheets": "must_be_empty",
+  "header_row": 1,
+  "column_match": "exact_set",
+  "expected_width": 21,
+  "unnamed_columns": [],
+  "columns": [
+    {
+      "header": "SKU",
+      "column": "sku"
+    },
+    {
+      "header": "Product Name",
+      "column": "product_name"
+    },
+    {
+      "header": "Range",
+      "column": "range"
+    },
+    {
+      "header": "Category",
+      "column": "category"
+    },
+    {
+      "header": "Status",
+      "column": "status"
+    },
+    {
+      "header": "Decision",
+      "column": "decision"
+    },
+    {
+      "header": "Season",
+      "column": "season"
+    },
+    {
+      "header": "Net Sale Qty",
+      "column": "net_sale_qty"
+    },
+    {
+      "header": "Net Sale Value",
+      "column": "net_sale_value"
+    },
+    {
+      "header": "WB Top SKU",
+      "column": "wb_top_sku"
+    },
+    {
+      "header": "MP Top SKU",
+      "column": "mp_top_sku"
+    },
+    {
+      "header": "QC Top SKU",
+      "column": "qc_top_sku"
+    },
+    {
+      "header": "Furniture Status",
+      "column": "furniture_status"
+    },
+    {
+      "header": "WH Stock",
+      "column": "wh_stock"
+    },
+    {
+      "header": "Pending Order",
+      "column": "pending_order"
+    },
+    {
+      "header": "Supplier",
+      "column": "supplier"
+    },
+    {
+      "header": "Cost",
+      "column": "cost"
+    },
+    {
+      "header": "MRP",
+      "column": "mrp"
+    },
+    {
+      "header": "MOQ",
+      "column": "moq"
+    },
+    {
+      "header": "MRT",
+      "column": "mrt"
+    },
+    {
+      "header": "Components",
+      "column": "components"
+    }
+  ],
+  "business_date": null,
+  "as_of_required": true,
+  "note": "Owner's product range master: one row per SKU with Keep / Remove (Decision). The newest file decides which trading products are CONTINUED (Keep) and which DISCONTINUED (Remove, or not in the file): owner, 1 Dec 2026"
+}
