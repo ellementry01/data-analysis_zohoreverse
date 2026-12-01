@@ -1843,6 +1843,56 @@ COMMENT ON COLUMN raw.product_master.prod_name IS 'Source header: Prod Name';
 COMMENT ON COLUMN raw.product_master.prod_type IS 'Source header: Prod Type';
 COMMENT ON COLUMN raw.product_master.unit IS 'Source header: Unit';
 
+-- PRODUCT_RANGE
+CREATE TABLE raw.product_range (
+    batch_id           BIGINT  NOT NULL REFERENCES meta.load_batch (batch_id),
+    source_row_number  INTEGER NOT NULL,
+    sku                                      TEXT,
+    product_name                             TEXT,
+    range                                    TEXT,
+    category                                 TEXT,
+    status                                   TEXT,
+    decision                                 TEXT,
+    season                                   TEXT,
+    net_sale_qty                             TEXT,
+    net_sale_value                           TEXT,
+    wb_top_sku                               TEXT,
+    mp_top_sku                               TEXT,
+    qc_top_sku                               TEXT,
+    furniture_status                         TEXT,
+    wh_stock                                 TEXT,
+    pending_order                            TEXT,
+    supplier                                 TEXT,
+    cost                                     TEXT,
+    mrp                                      TEXT,
+    moq                                      TEXT,
+    mrt                                      TEXT,
+    components                               TEXT,
+    PRIMARY KEY (batch_id, source_row_number)
+);
+COMMENT ON TABLE raw.product_range IS 'As received from PRODUCT_RANGE. Contract: loader/contracts/PRODUCT_RANGE.json';
+COMMENT ON COLUMN raw.product_range.sku IS 'Source header: SKU';
+COMMENT ON COLUMN raw.product_range.product_name IS 'Source header: Product Name';
+COMMENT ON COLUMN raw.product_range.range IS 'Source header: Range';
+COMMENT ON COLUMN raw.product_range.category IS 'Source header: Category';
+COMMENT ON COLUMN raw.product_range.status IS 'Source header: Status';
+COMMENT ON COLUMN raw.product_range.decision IS 'Source header: Decision';
+COMMENT ON COLUMN raw.product_range.season IS 'Source header: Season';
+COMMENT ON COLUMN raw.product_range.net_sale_qty IS 'Source header: Net Sale Qty';
+COMMENT ON COLUMN raw.product_range.net_sale_value IS 'Source header: Net Sale Value';
+COMMENT ON COLUMN raw.product_range.wb_top_sku IS 'Source header: WB Top SKU';
+COMMENT ON COLUMN raw.product_range.mp_top_sku IS 'Source header: MP Top SKU';
+COMMENT ON COLUMN raw.product_range.qc_top_sku IS 'Source header: QC Top SKU';
+COMMENT ON COLUMN raw.product_range.furniture_status IS 'Source header: Furniture Status';
+COMMENT ON COLUMN raw.product_range.wh_stock IS 'Source header: WH Stock';
+COMMENT ON COLUMN raw.product_range.pending_order IS 'Source header: Pending Order';
+COMMENT ON COLUMN raw.product_range.supplier IS 'Source header: Supplier';
+COMMENT ON COLUMN raw.product_range.cost IS 'Source header: Cost';
+COMMENT ON COLUMN raw.product_range.mrp IS 'Source header: MRP';
+COMMENT ON COLUMN raw.product_range.moq IS 'Source header: MOQ';
+COMMENT ON COLUMN raw.product_range.mrt IS 'Source header: MRT';
+COMMENT ON COLUMN raw.product_range.components IS 'Source header: Components';
+
 -- SKU_PLANNING_MASTER
 CREATE TABLE raw.sku_planning_master (
     batch_id           BIGINT  NOT NULL REFERENCES meta.load_batch (batch_id),

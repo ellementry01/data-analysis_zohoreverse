@@ -92,6 +92,11 @@ SELECT sku_code, prio, product_name, product_type, category, sub_category, produ
     UNION ALL SELECT sku_code, 6, product_name, product_type, NULL, NULL, NULL, NULL, NULL, NULL, NULL, document_date FROM stg.transfer_in
     UNION ALL SELECT sku_code, 7, product_name, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, return_date FROM stg.retail_return
     UNION ALL SELECT sku_code, 7, product_name, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, return_date FROM stg.domestic_return
+    -- 2.25: the owner's product range master (newest version) adds a SKU never sold, stocked or ordered yet, as a trading
+    -- product, so a new Keep product exists before its first sale. Every other source names it first.
+    UNION ALL SELECT stg.sku(r.sku), 8, r.product_name, 'Trading', NULL, NULL, NULL, NULL, NULL, NULL, NULL, b.as_of_date
+    FROM raw.product_range r JOIN meta.load_batch b ON b.batch_id = r.batch_id
+    WHERE r.batch_id = (SELECT batch_id FROM meta.load_batch WHERE source_name='PRODUCT_RANGE' AND status='LOADED' ORDER BY as_of_date DESC, batch_id DESC LIMIT 1)
     UNION ALL SELECT sku_code, 8, product_name, NULL, NULL, NULL, NULL, NULL, NULL, ean_code, unit_mrp, order_date FROM stg.blinkit_sales
     UNION ALL SELECT sku_code, 8, product_name, NULL, NULL, NULL, NULL, NULL, NULL, NULL, unit_mrp, order_date FROM stg.instamart_sales
     UNION ALL SELECT sku_code, 8, product_name, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, snapshot_date FROM stg.inventory_snapshot
@@ -131,8 +136,13 @@ mrp AS (SELECT p.sku_code, nullif(greatest(e.m, i.m, im.mrp), 0) AS current_mrp 
 -- 2.5: category, sub-category and cost come from the ERP item master only (business rule): no category there = uncategorised
 SELECT p.*, m.current_mrp, im.category AS master_category, im.sub_category AS master_sub_category, nullif(im.cost, 0) AS current_cost,
        coalesce(ov.standard_value, tn.standard_value, 'UNKNOWN') AS item_type,
+       -- 2.25 (owner, 1 Dec 2026: "the current selling products are only those marked Keep"): once a product range master
+       -- (PRODUCT_RANGE) is loaded, its newest version decides: Keep = CONTINUED, anything else (Remove, or not in it) =
+       -- DISCONTINUED. Without one, the September master (PRODUCT_MASTER) decides as before.
        CASE WHEN coalesce(ov.standard_value, tn.standard_value) = 'TRADING' THEN
-            CASE ms.status WHEN 'Continued' THEN 'CONTINUED' WHEN 'Discontinued' THEN 'DISCONTINUED' ELSE 'NOT_IN_MASTER' END
+            CASE WHEN rng_loaded.batch_id IS NOT NULL THEN
+                      CASE WHEN rng.decision = 'Keep' THEN 'CONTINUED' ELSE 'DISCONTINUED' END
+                 ELSE CASE ms.status WHEN 'Continued' THEN 'CONTINUED' WHEN 'Discontinued' THEN 'DISCONTINUED' ELSE 'NOT_IN_MASTER' END END
             ELSE 'NOT_APPLICABLE' END AS lifecycle_status
 FROM pick p JOIN mrp m USING (sku_code)
 LEFT JOIN stg.item_master im USING (sku_code)
@@ -140,7 +150,12 @@ LEFT JOIN ref.code_mapping ov ON ov.domain = 'ITEM_TYPE' AND ov.source_name = 'P
 LEFT JOIN ref.code_mapping tn ON tn.domain = 'ITEM_TYPE_NAME' AND tn.source_name = 'PRODUCT_MASTER' AND tn.source_value = p.product_type
 LEFT JOIN (SELECT DISTINCT ON (stg.sku(prod_num)) stg.sku(prod_num) sku_code, btrim(status) status FROM raw.product_master
            WHERE batch_id = (SELECT batch_id FROM meta.load_batch WHERE source_name='PRODUCT_MASTER' AND status='LOADED' ORDER BY as_of_date DESC, batch_id DESC LIMIT 1)
-           ORDER BY stg.sku(prod_num), source_row_number) ms ON ms.sku_code = p.sku_code;
+           ORDER BY stg.sku(prod_num), source_row_number) ms ON ms.sku_code = p.sku_code
+LEFT JOIN (SELECT batch_id FROM meta.load_batch WHERE source_name='PRODUCT_RANGE' AND status='LOADED'
+           ORDER BY as_of_date DESC, batch_id DESC LIMIT 1) rng_loaded ON TRUE
+LEFT JOIN (SELECT DISTINCT ON (stg.sku(r.sku)) stg.sku(r.sku) sku_code, btrim(r.decision) decision FROM raw.product_range r
+           WHERE r.batch_id = (SELECT batch_id FROM meta.load_batch WHERE source_name='PRODUCT_RANGE' AND status='LOADED' ORDER BY as_of_date DESC, batch_id DESC LIMIT 1)
+           ORDER BY stg.sku(r.sku), r.source_row_number) rng ON rng.sku_code = p.sku_code;
 
 INSERT INTO core.dim_product (sku_code, product_name, item_type, category, sub_category, product_family, hsn_code, uom, ean_code,
     lifecycle_status, current_mrp, current_cost, first_seen_date)
