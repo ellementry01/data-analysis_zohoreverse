@@ -23,13 +23,13 @@ for code,erp,name,city,gst in [("STORE_DEL_GK","07 Delhi - GK Store","Delhi GK S
     if code == "STORE_AMD_CGROAD":
         loc(code,erp,name,"OWN_STORE","SELF",gst,city,True,True,"ERP",False,True,0,"Store status sheet 2026-11-02: COCO (own store), Closed. Last retail bill 7 Apr 2025, stock to Aug 2025","")
     elif code in ("STORE_DEL_GK","STORE_BLR_INDIRANAGAR"):
-        loc(code,erp,name,"OWN_STORE","SELF",gst,city,True,True,"ERP",False,False,0,"Zero stock and no retail invoices Apr 2025-Sep 2026. Not in the Store status sheet 2026-11-02; its franchise list has RLS Enterprise stores at the same area ("+("GK-1, Delhi" if code=="STORE_DEL_GK" else "Indiranagar, Bengaluru")+")","Was this own store handed over to the RLS Enterprise franchise?")
+        loc(code,erp,name,"FRANCHISE_STORE","FRANCHISE",gst,city,True,True,"ERP",False,True,0,"Owner 2026-12-01: an RLS Enterprise franchise store (D-071). The ERP location holds zero stock and has no retail invoices Apr 2025-Sep 2026; the franchise's stock is tracked at its consignment location ("+("GK-1, Delhi" if code=="STORE_DEL_GK" else "Indiranagar, Bengaluru")+")","")
     else:
         loc(code,erp,name,"OWN_STORE","SELF",gst,city,True,True,"ERP",False,False,0,"Zero stock and no retail invoices Apr 2025-Sep 2026; not in the Store status sheet 2026-11-02 (closed before Apr 2025?)","Closed before Apr 2025? Own, SIS or franchise?")
 for code,erp,name,city,gst in [("DEPL_DELHI","07 DEPL Delhi","DEPL Delhi","Delhi","07"),("DEPL_LUCKNOW","09 DEPL - Lucknow","DEPL Lucknow","Lucknow","09"),
     ("DEPL_MUMBAI_PPOB","27 DEPL Mumbai - PPOB","DEPL Mumbai PPOB","Mumbai","27")]:
     loc(code,erp,name,"OTHER","SELF",gst,city,True,False,"ERP",False,False,0,"Zero stock on 15-Sep; purpose not known","What is this location (office, old warehouse, GST registration)?")
-loc("DFAL","08 Essential - DFAL","Essential - DFAL","OTHER","SELF","08",None,True,False,"ERP",True,False,688,"688 units of 15 SKUs; transfer prefixes IS/DF and RC/DF","What is DFAL, and is its stock sellable?")
+loc("DFAL","08 Essential - DFAL","Essential - DFAL","SUB_BRAND","SELF","08",None,True,True,"ERP",True,True,688,"Owner 2026-12-01: DFAL is an Ellementry sub-brand sold only on Amazon (closed for now, will restart); its stock is sellable but kept apart from Ellementry stock (2.27, mart.v_sub_brand_stock_latest). Transfer prefixes IS/DF and RC/DF","")
 # In the stock report's channel filter but with NO column in the 15-Sep report (see issue log)
 loc("HEAD_OFFICE","Head Office","Head Office (Bagru)","HEAD_OFFICE","SELF","08","Bagru",False,False,"NONE",True,False,None,
     "Selected in the stock report filter; no stock column. Business: HO is in Bagru","Does Head Office ever hold stock?")
@@ -189,6 +189,9 @@ LA.append(("WMS_DISPATCH","Order Serving Location","Warehouse","BAGRU_WH",True,"
 # FBA_THANE 2,380; HYD3 1,358 vs FBA_HYD 1,355; JPX1 23 vs FBA_JAIPUR 22). Every other code is FBA_<code> as it is.
 for fc,c,ev in [("BOM7","FBA_THANE","2,383 vs 2,380"),("HYD3","FBA_HYD","1,358 vs 1,355"),("JPX1","FBA_JAIPUR","23 vs 22")]:
     LA.append(("AMAZON_FBA_LEDGER","Location",fc,c,False,f"Amazon shipments Dec 2025-Oct 2026 equal the ERP FBA sales at this location ({ev})"))
+# HYD8 ships nothing (storage only), but the ERP's own name for FBA_HYD is 'FBA WH - HYD8' (Expand Issue / Receipt from
+# Channel reports, 1 Dec 2026), so its stock belongs to that location too.
+LA.append(("AMAZON_FBA_LEDGER","Location","HYD8","FBA_HYD",False,"The ERP names this location 'Hyderabad FBA (FBA WH - HYD8)' in the Issue / Receipt from Channel reports"))
 
 # ---------------------------------------------------------------- TRANSFER PREFIXES (sending location of outward documents)
 PFX = [("AMD/DC","FBA_AMD2",24),("BOM/STK","FBA_BOM5",19),("FBA/STK","FBA_JAIPUR",4),("FBAHYD/STK","FBA_HYD",32),("FBAQ2/STK","FBA_PNQ2",9),

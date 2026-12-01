@@ -12,9 +12,9 @@ KIRANAKART TECHNOLOGIES PVT LTD,CUSTOMER,QUICK_COMMERCE_PARTNER,Kiranakart Techn
 KIRANAKART TECHNOLOGIES PVT LTD - Bangalore,CUSTOMER,QUICK_COMMERCE_PARTNER,Kiranakart Technologies (Zepto),true,"Owner 26 Nov 2026: Kiranakart Technologies is Zepto, not Blinkit. Sale-or-return; the arrangement has ended",ZEPTO,BR-012,CONSIGN_ZEPTO
 KIRANAKART TECHNOLOGIES PVT LTD - Bhiwandi,CUSTOMER,QUICK_COMMERCE_PARTNER,Kiranakart Technologies (Zepto),true,"Owner 26 Nov 2026: Kiranakart Technologies is Zepto, not Blinkit. Sale-or-return; the arrangement has ended",ZEPTO,BR-012,CONSIGN_ZEPTO
 KIRANAKART TECHNOLOGIES PVT LTD - Chennai,CUSTOMER,QUICK_COMMERCE_PARTNER,Kiranakart Technologies (Zepto),true,"Owner 26 Nov 2026: Kiranakart Technologies is Zepto, not Blinkit. Sale-or-return; the arrangement has ended",ZEPTO,BR-012,CONSIGN_ZEPTO
-Hindustan Exports,CUSTOMER,EXPORT_CUSTOMER,,false,Two Rs 1 lines to Singapore; open question,,,
+Hindustan Exports,CUSTOMER,EXPORT_CUSTOMER,,true,Owner 2026-12-01: the two Rs 1 lines to Singapore are samples (D-027; already counted as promotion),,,
 Sundry Customer,CUSTOMER,B2B_CUSTOMER,B2B retail & gifting partners,true,Owner 2026-11-27: a real customer (in the party master); bills at Rs 1 hold stock while an order or payment is pending (not promotion),B2B,BR-010,
-DILEEP ESSENTIALS INC,CUSTOMER,UNCLASSIFIED,,false,Seen once in FY25-26 domestic returns; open question,,,
+DILEEP ESSENTIALS INC,CUSTOMER,GROUP_EXPORT,Dileep group,true,Owner 2026-12-01: a Dileep group company (D-090),,BR-007,
 PJTJ TECHNOLOGIES PRIVATE LIMITED,CUSTOMER,QUICK_COMMERCE_PARTNER,Instamart buying accounts,true,Business list 2026-11-02: one of the accounts Instamart is billed to (facility codes in the list; the ERP bills the company),INSTAMART,BR-034,CONSIGN_INSTAMART
 MOKSH ENTERPRISES PRIVATE LIMITED,CUSTOMER,QUICK_COMMERCE_PARTNER,Instamart buying accounts,true,Business list 2026-11-02: one of the accounts Instamart is billed to (facility codes in the list; the ERP bills the company),INSTAMART,BR-034,CONSIGN_INSTAMART
 CLOUDSTORE RETAIL PRIVATE LIMITED,CUSTOMER,QUICK_COMMERCE_PARTNER,Instamart buying accounts,true,Business list 2026-11-02: one of the accounts Instamart is billed to (facility codes in the list; the ERP bills the company),INSTAMART,BR-034,CONSIGN_INSTAMART
