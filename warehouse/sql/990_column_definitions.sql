@@ -67,7 +67,7 @@ COMMENT ON COLUMN core.dim_location.state_name IS 'State';
 COMMENT ON COLUMN core.dim_location.city IS 'City';
 COMMENT ON COLUMN core.dim_location.is_stock_holding IS 'TRUE when stock can sit here';
 COMMENT ON COLUMN core.dim_location.is_sellable_stock IS 'TRUE when stock here counts as sellable for Stock AI';
-COMMENT ON COLUMN core.dim_location.inventory_system_of_record IS 'Which report is the truth for stock here: ERP, Blinkit, Instamart, Amazon (BR-025)';
+COMMENT ON COLUMN core.dim_location.inventory_system_of_record IS 'Which report is the truth for stock here: ERP, Blinkit, Instamart, Amazon, the franchise stores' own ERP (FRANCHISE_ERP, 2.30), or NONE = rebuilt from movements (BR-025)';
 COMMENT ON COLUMN core.dim_location.opening_date IS 'Date the location opened (gap: not yet sourced)';
 COMMENT ON COLUMN core.dim_location.closing_date IS 'Date the location closed (gap: not yet sourced)';
 COMMENT ON COLUMN core.dim_location.is_active IS 'FALSE when no longer in use (closed, discontinued); kept for history';

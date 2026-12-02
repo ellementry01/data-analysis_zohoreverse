@@ -241,8 +241,3 @@ def build_frame(sheet: Sheet, header_row: int, column_specs: list[dict], options
         out = out[~out.astype(str).duplicated()].reset_index(drop=True)
         report["dropped_duplicates"] = before - len(out)
     return out, report
-
-
-def coerce_preview(series: pd.Series, dtype: str) -> dict:
-    _, failed, bad = coerce(series, dtype)
-    return {"failed": failed, "samples": bad}

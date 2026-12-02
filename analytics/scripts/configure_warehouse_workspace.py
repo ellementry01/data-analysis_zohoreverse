@@ -142,17 +142,29 @@ def main() -> int:
          "synonyms": ["delivery time", "transit time", "ship to deliver"], "format": "number", "higher_is_better": False},
         {"name": "stock_units_no_mrp", "label": "Units with no MRP (left out of stock value)", "dataset_id": ds("stock_position_latest"),
          "expression": "SUM(CASE WHEN mrp_status = 'MRP missing' THEN on_hand_qty ELSE 0 END)", "filters": [],
-         "time_column": "as_of_date", "semi_additive": True,
+         "time_column": "as_of_date", "semi_additive": False,
          "description": SRC + ". Stock whose item has no MRP in the stock report, invoices or ERP item master.",
          "synonyms": ["missing mrp", "no mrp", "unvalued stock"], "format": "number", "higher_is_better": False},
         {"name": "over_received_qty", "label": "Over-received quantity", "dataset_id": ds("purchase_order_lines"),
          "expression": "SUM(over_received_qty)", "filters": [],
          "description": SRC + ". PO lines where more was received than ordered (pending quantity below zero).",
          "synonyms": ["over received", "excess receipt"], "format": "number", "higher_is_better": False},
-        {"name": "stock_value_cost", "label": "Stock value at cost", "dataset_id": ds("stock_position_latest"),
-         "expression": "SUM(stock_value_cost)", "filters": [], "time_column": "as_of_date", "semi_additive": True,
-         "description": SRC + ". Units on hand x unit cost from the ERP item master (excl. GST). The company values stock at cost.",
-         "synonyms": ["stock value", "inventory value", "stock at cost", "inventory at cost"], "format": "currency",
+        # 2.30 (owner, 2 Dec 2026): "stock value" means the warehouse only; other stock is shown per stock_category
+        # (Own stores, Amazon FBA, Quick commerce, Franchise stores, Shoppers Stop (shop-in-shop), Other).
+        {"name": "warehouse_stock_value_cost", "label": "Warehouse stock value at cost", "dataset_id": ds("stock_position_latest"),
+         "expression": "SUM(stock_value_cost)", "filters": [{"column": "stock_category", "op": "eq", "value": "Warehouse"}],
+         "time_column": "as_of_date", "semi_additive": False,
+         "description": SRC + ". Stock in the warehouse (Bagru) only: units on hand x unit cost from the ERP item master "
+                              "(excl. GST). The company's 'stock value'. Stock at stores, Amazon FBA, quick commerce, franchise "
+                              "and shop-in-shop partners is shown separately by stock_category.",
+         "synonyms": ["stock value", "inventory value", "stock at cost", "inventory at cost", "warehouse stock value"],
+         "format": "currency", "higher_is_better": True},
+        {"name": "stock_value_cost", "label": "Stock value at cost, all locations", "dataset_id": ds("stock_position_latest"),
+         "expression": "SUM(stock_value_cost)", "filters": [], "time_column": "as_of_date", "semi_additive": False,
+         "description": SRC + ". Units on hand x unit cost from the ERP item master (excl. GST), every location: split it by "
+                              "stock_category (Warehouse, Own stores, Amazon FBA, Quick commerce, Franchise stores, Shoppers "
+                              "Stop (shop-in-shop), Other). For 'stock value' use the warehouse figure.",
+         "synonyms": ["stock value all locations", "total stock value", "stock value by category"], "format": "currency",
          "higher_is_better": True},
         {"name": "stock_value_cost_history", "label": "Stock value at cost (saved stock days)", "dataset_id": ds("stock_position_daily"),
          "expression": "SUM(stock_value_cost)", "filters": [], "time_column": "snapshot_date", "semi_additive": True,
@@ -258,7 +270,7 @@ def main() -> int:
          "higher_is_better": True},
         {"name": "stock_units_no_cost", "label": "Units with no cost (left out of stock value)", "dataset_id": ds("stock_position_latest"),
          "expression": "SUM(CASE WHEN cost_status = 'Cost missing' THEN on_hand_qty ELSE 0 END)", "filters": [],
-         "time_column": "as_of_date", "semi_additive": True,
+         "time_column": "as_of_date", "semi_additive": False,
          "description": SRC + ". Stock whose item has no cost in the ERP item master.",
          "synonyms": ["missing cost", "no cost"], "format": "number", "higher_is_better": False},
     ]
@@ -273,6 +285,17 @@ def main() -> int:
             ok = s == 201
         print(f"metric {w['name']}: {'OK' if ok else f'FAILED {r}'}")
         failures += not ok
+
+    # 2 Dec 2026: stock_position_latest already holds ONE current row per location x SKU, so its metrics are plain sums.
+    # "Latest date only" (semi-additive) dropped partner rows: ledger locations carry each SKU's last movement date
+    # (Shoppers Stop showed Rs 7,236 instead of Rs 42.5 lakh). Also applies to metrics created outside this script.
+    for x in call("GET", "/metrics")[1]:
+        if x.get("dataset_id") == ds("stock_position_latest") and x.get("semi_additive"):
+            body = {k: x[k] for k in ("name", "label", "description", "kind", "dataset_id", "expression", "filters",
+                                      "time_column", "synonyms", "format", "higher_is_better")} | {"semi_additive": False}
+            s, r = call("PUT", f"/metrics/{x['id']}", body)
+            print(f"metric {x['name']}: plain sum {'OK' if s == 200 else f'FAILED {r}'}")
+            failures += s != 200
 
     for name in ("net_sales_daily", "sales_orders_daily"):
         full = call("GET", f"/datasets/{ds(name)}")[1]

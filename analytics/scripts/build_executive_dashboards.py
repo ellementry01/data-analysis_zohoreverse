@@ -30,7 +30,8 @@ RETAIL = {"field": "net_sales_daily.partner_type", "op": "eq", "value": "D2C_CHA
 RETAIL_RET = {"field": "returns_daily.partner_type", "op": "eq", "value": "D2C_CHANNEL_ACCOUNT"}
 PARTNER_RET = {"field": "returns_daily.partner_type", "op": "neq", "value": "D2C_CHANNEL_ACCOUNT"}
 TRADING = {"field": "stock_position_latest.item_type", "op": "eq", "value": "TRADING"}
-OWN_STOCK = {"field": "stock_position_latest.location_group", "op": "neq", "value": "At partners (no opening balance)"}
+# 2.30 (owner, 2 Dec 2026): "stock value" = the warehouse only; other stock is shown per stock_category.
+OWN_STOCK = {"field": "stock_position_latest.stock_category", "op": "eq", "value": "Warehouse"}
 MONTH = {"field": "@time", "grain": "month"}
 RECENT_TRANSIT = {"field": "transfer_in_transit.transit_status", "op": "eq", "value": "In transit (60 days or less)"}
 STALE_TRANSIT = {"field": "transfer_in_transit.transit_status", "op": "eq", "value": "Not received after 60 days"}
@@ -104,7 +105,7 @@ DASHBOARDS = [
       kpi("Retail bills", "retail_bills", 4, 0),
       kpi("Retail average bill", "retail_average_bill", 6, 0),
       kpi("Return rate (units)", "sales_return_rate", 8, 0),
-      kpi("Stock value at cost (latest)", "stock_value_cost", 10, 0, compare=None, filters=[TRADING, OWN_STOCK]),
+      kpi("Warehouse stock value at cost (latest)", "stock_value_cost", 10, 0, compare=None, filters=[TRADING, OWN_STOCK]),
       chart("Net sales by month and segment", "stacked_bar",
             {"dimensions": [MONTH, {"field": "net_sales_daily.sales_segment"}], "measures": [{"metric": "net_sales"}]}, 0, 2, 8, 5),
       chart("Net sales by segment", "hbar", top("net_sales_daily.sales_segment", "net_sales", 10), 8, 2, 4, 5,
@@ -187,30 +188,31 @@ DASHBOARDS = [
      "drill down.",
      [{"id": "location", "type": "values", "label": "Location", "field": "locations.location_name", "value": []},
       {"id": "category", "type": "values", "label": "Category", "field": "products.category", "value": []}],
-     [kpi("Stock value at cost", "stock_value_cost", 0, 0, compare=None, filters=[TRADING, OWN_STOCK]),
-      kpi("Units on hand", "stock_on_hand", 2, 0, compare=None, filters=[TRADING, OWN_STOCK]),
-      ("Products in stock", "kpi",
+     [kpi("Warehouse stock value at cost", "stock_value_cost", 0, 0, compare=None, filters=[TRADING, OWN_STOCK]),
+      kpi("Warehouse units on hand", "stock_on_hand", 2, 0, compare=None, filters=[TRADING, OWN_STOCK]),
+      ("Products in the warehouse", "kpi",
        {"measures": [{"field": "stock_position_latest.sku_code", "agg": "count_distinct", "alias": "n", "label": "Products in stock"}],
         "filters": [TRADING, OWN_STOCK, {"field": "stock_position_latest.on_hand_qty", "op": "gt", "value": 0}]},
        {"x": 4, "y": 0, "w": 2, "h": 2}, {}),
-      kpi("Continued stock at cost", "stock_value_cost", 6, 0, compare=None,
+      kpi("Continued warehouse stock at cost", "stock_value_cost", 6, 0, compare=None,
           filters=[TRADING, OWN_STOCK, {"field": "stock_position_latest.lifecycle_status", "op": "eq", "value": "CONTINUED"}]),
-      kpi("Discontinued stock at cost", "stock_value_cost", 8, 0, compare=None,
+      kpi("Discontinued warehouse stock at cost", "stock_value_cost", 8, 0, compare=None,
           filters=[TRADING, OWN_STOCK, {"field": "stock_position_latest.lifecycle_status", "op": "eq", "value": "DISCONTINUED"}]),
-      kpi("Units with no cost", "stock_units_no_cost", 10, 0, compare=None, filters=[TRADING, OWN_STOCK]),
-      chart("Stock value by location group", "hbar", top("stock_position_latest.location_group", "stock_value_cost", 10, [TRADING, OWN_STOCK]), 0, 2, 6, 5,
+      kpi("Warehouse units with no cost", "stock_units_no_cost", 10, 0, compare=None, filters=[TRADING, OWN_STOCK]),
+      chart("Stock value by category (warehouse, stores, Amazon FBA, quick commerce, franchise, shop-in-shop)", "hbar", top("stock_position_latest.stock_category", "stock_value_cost", 10, [TRADING]), 0, 2, 6, 5,
             drill=["stock_position_latest.location"]),
-      chart("Continued vs discontinued (value at cost)", "donut",
+      chart("Warehouse: continued vs discontinued (value at cost)", "donut",
             {"dimensions": [{"field": "stock_position_latest.lifecycle_status"}], "measures": [{"metric": "stock_value_cost"}],
              "filters": [TRADING, OWN_STOCK]}, 6, 2, 6, 5),
-      chart("Stock value by category", "hbar", top("stock_position_latest.category_label", "stock_value_cost", 15, [TRADING, OWN_STOCK]), 0, 7, 6, 6,
+      chart("Warehouse stock value by product category", "hbar", top("stock_position_latest.category_label", "stock_value_cost", 15, [TRADING, OWN_STOCK]), 0, 7, 6, 6,
             drill=["stock_position_latest.sub_category_label", "stock_position_latest.product_name"]),
-      chart("Stock by location", "table",
-            {"dimensions": [{"field": "stock_position_latest.location", "label": "Location"}],
+      chart("Stock by location, every category", "table",
+            {"dimensions": [{"field": "stock_position_latest.stock_category", "label": "Stock category"},
+                            {"field": "stock_position_latest.location", "label": "Location"}],
              "measures": [{"metric": "stock_value_cost", "alias": "v", "label": "Value at cost"},
                           {"metric": "stock_on_hand", "label": "Units"}],
-             "filters": [TRADING, OWN_STOCK], "sort": [{"field": "v", "dir": "desc"}], "limit": 25}, 6, 7, 6, 6),
-      chart("Top 20 products by stock value", "table",
+             "filters": [TRADING], "sort": [{"field": "v", "dir": "desc"}], "limit": 25}, 6, 7, 6, 6),
+      chart("Top 20 products by warehouse stock value", "table",
             {"dimensions": [{"field": "stock_position_latest.sku_code", "label": "SKU"},
                             {"field": "stock_position_latest.product_name", "label": "Product"},
                             {"field": "stock_position_latest.category_label", "label": "Category"},
@@ -218,9 +220,10 @@ DASHBOARDS = [
              "measures": [{"metric": "stock_value_cost", "alias": "v", "label": "Value at cost"},
                           {"metric": "stock_on_hand", "label": "Units"}],
              "filters": [TRADING, OWN_STOCK], "sort": [{"field": "v", "dir": "desc"}], "limit": 20}, 0, 13, 12, 7),
-      chart("Stock value at cost, month-end (at today's unit cost)", "line",
+      chart("Warehouse stock value at cost, month-end (at today's unit cost)", "line",
             {"dimensions": [MONTH], "measures": [{"metric": "stock_value_cost_history"}],
-             "filters": [{"field": "stock_position_daily.item_type", "op": "eq", "value": "TRADING"}]}, 0, 20, 12, 5)]),
+             "filters": [{"field": "stock_position_daily.item_type", "op": "eq", "value": "TRADING"},
+                         {"field": "stock_position_daily.stock_category", "op": "eq", "value": "Warehouse"}]}, 0, 20, 12, 5)]),
 
     ("Fulfilment",
      "Website and marketplace orders handled by the Bagru warehouse (WMS order report), by order date, from 1 Apr 2025. The WMS report is loaded to 15 Sep 2026 only (it is not in the daily export yet). "

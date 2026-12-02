@@ -89,11 +89,6 @@ def validate_expression(sql: str, columns: set[str], allow_aggregates: bool = Fa
     return tree.sql(dialect="postgres")
 
 
-def referenced_columns(sql: str) -> set[str]:
-    tree = sqlglot.parse_one(sql, read="postgres")
-    return {c.name for c in tree.find_all(exp.Column)}
-
-
 def qualify_columns(sql: str, alias: str) -> str:
     """Prefix every bare column reference with a table alias."""
     tree = sqlglot.parse_one(sql, read="postgres")

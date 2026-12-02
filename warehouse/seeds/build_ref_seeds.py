@@ -26,9 +26,14 @@ for code,erp,name,city,gst in [("STORE_DEL_GK","07 Delhi - GK Store","Delhi GK S
         loc(code,erp,name,"FRANCHISE_STORE","FRANCHISE",gst,city,True,True,"ERP",False,True,0,"Owner 2026-12-01: an RLS Enterprise franchise store (D-071). The ERP location holds zero stock and has no retail invoices Apr 2025-Sep 2026; the franchise's stock is tracked at its consignment location ("+("GK-1, Delhi" if code=="STORE_DEL_GK" else "Indiranagar, Bengaluru")+")","")
     else:
         loc(code,erp,name,"OWN_STORE","SELF",gst,city,True,True,"ERP",False,False,0,"Zero stock and no retail invoices Apr 2025-Sep 2026; not in the Store status sheet 2026-11-02 (closed before Apr 2025?)","Closed before Apr 2025? Own, SIS or franchise?")
-for code,erp,name,city,gst in [("DEPL_DELHI","07 DEPL Delhi","DEPL Delhi","Delhi","07"),("DEPL_LUCKNOW","09 DEPL - Lucknow","DEPL Lucknow","Lucknow","09"),
+# Owner 2026-12-02 (D-071): DEPL Lucknow was an own store, now closed; DEPL Delhi and DEPL Mumbai were one-time events,
+# which is why stock was sent there (event locations, like a pop-up; closed).
+loc("DEPL_LUCKNOW","09 DEPL - Lucknow","DEPL Lucknow","OWN_STORE","SELF","09","Lucknow",True,True,"ERP",False,True,0,
+    "Owner 2026-12-02 (D-071): an own store, now closed (held stock to Feb 2026, last sale Jan 2026)","")
+for code,erp,name,city,gst in [("DEPL_DELHI","07 DEPL Delhi","DEPL Delhi","Delhi","07"),
     ("DEPL_MUMBAI_PPOB","27 DEPL Mumbai - PPOB","DEPL Mumbai PPOB","Mumbai","27")]:
-    loc(code,erp,name,"OTHER","SELF",gst,city,True,False,"ERP",False,False,0,"Zero stock on 15-Sep; purpose not known","What is this location (office, old warehouse, GST registration)?")
+    loc(code,erp,name,"POPUP_STORE","SELF",gst,city,True,True,"ERP",False,True,0,
+        "Owner 2026-12-02 (D-071): a one-time event; stock was sent there for it. Closed","")
 loc("DFAL","08 Essential - DFAL","Essential - DFAL","SUB_BRAND","SELF","08",None,True,True,"ERP",True,True,688,"Owner 2026-12-01: DFAL is an Ellementry sub-brand sold only on Amazon (closed for now, will restart); its stock is sellable but kept apart from Ellementry stock (2.27, mart.v_sub_brand_stock_latest). Transfer prefixes IS/DF and RC/DF","")
 # In the stock report's channel filter but with NO column in the 15-Sep report (see issue log)
 loc("HEAD_OFFICE","Head Office","Head Office (Bagru)","HEAD_OFFICE","SELF","08","Bagru",False,False,"NONE",True,False,None,
@@ -116,9 +121,18 @@ FRANCHISE = [  # (code, ERP billing name, store status on the sheet)
     ("RLS_BLR","RLS Enterprise Bangalore","Running"),("RLS_DEL","RLS Enterprise Delhi","Running"),("RLS_GGN","RLS Enterprise Gurugram","Running"),
     ("RLS_GGN_AIPL","RLS Enterprise Gurugram AIPL","Running"),("RLS_BLR_INDIRANAGAR","RLS Enterprise Indiranagar","Running"),
     ("SHREE_NIRMAL","Shree Nirmal Ventures Private Limited","Closed")]
+# 2.30 (owner, 2 Dec 2026, D-080): the stock of a franchise location is the store's own count in the franchise stores' Expand
+# (system of record FRANCHISE_ERP: mart.v_stock_position_latest takes the newest FRANCHISE_INVENTORY_SNAPSHOT), not the ledger.
 for code,name,status in FRANCHISE:
-    loc("CONSIGN_FR_"+code,None,name+" (franchise) stock","PARTNER_CONSIGNMENT","FRANCHISE",None,None,True,True,"NONE",status=="Running",True,None,
-        f"Virtual location: stock invoiced to this franchise sale-or-return, until it comes back on a credit note (BR-022, BR-035). Store status sheet 2026-11-02: Franchise, "+status+". No opening balance (G-028)","")
+    loc("CONSIGN_FR_"+code,None,name+" (franchise) stock","PARTNER_CONSIGNMENT","FRANCHISE",None,None,True,True,"FRANCHISE_ERP",status=="Running",True,None,
+        f"Virtual location: stock invoiced to this franchise sale-or-return, until it comes back on a credit note (BR-022, BR-035). Store status sheet 2026-11-02: Franchise, "+status+". Stock = the store's own count in the franchise stores' Expand (owner 2026-12-02, D-080)","")
+# Owner 2026-12-02: FR006 SCW and FR011 RK Puram (franchise stores' Expand) are RLS franchise stores, both closed. Neither was
+# ever billed by Ellementry under its own name; each has its own RLS partner row (ref_partner_list.csv, as the running RLS
+# stores do), and the locations only hold what the stores' own stock count still shows.
+for code,name in (("RLS_SCW","RLS Enterprise SCW"),("RLS_RKPURAM","RLS Enterprise RK Puram")):
+    loc("CONSIGN_FR_"+code,None,name+" (franchise) stock","PARTNER_CONSIGNMENT","FRANCHISE",None,None,True,True,"FRANCHISE_ERP",False,True,None,
+        "Owner 2026-12-02: an RLS franchise store, now closed. Never invoiced by Ellementry under this name; holds only the store's "
+        "own stock count from the franchise stores' Expand (FRANCHISE_INVENTORY_SNAPSHOT, D-080)","")
 loc("CONSIGN_SIS_SHOPPERS_STOP",None,"Shoppers Stop (SIS) stock","PARTNER_CONSIGNMENT","SIS",None,None,True,True,"NONE",True,True,None,
     f"Virtual location: stock invoiced to Shoppers Stop Limited sale-or-return for its shop-in-shop counters (14 on the Store status sheet 2026-11-02: 8 running, 6 closed; one billing account, so pooled), until it comes back on a credit note (BR-022, BR-035). No opening balance (G-028)","")
 
@@ -193,8 +207,9 @@ for fc,c,ev in [("BOM7","FBA_THANE","2,383 vs 2,380"),("HYD3","FBA_HYD","1,358 v
 # Channel reports, 1 Dec 2026), so its stock belongs to that location too.
 LA.append(("AMAZON_FBA_LEDGER","Location","HYD8","FBA_HYD",False,"The ERP names this location 'Hyderabad FBA (FBA WH - HYD8)' in the Issue / Receipt from Channel reports"))
 # 2.29 (1 Dec 2026): the franchise stores' own Expand (server10). Each store = the consignment location of our franchise
-# partner at that address in the owner's store status sheet (2 Nov 2026). Stores with no partner of ours (FR001 Hyd, FR006
-# SCW, FR008 SSN, FR010 Chandigarh, FR011 RK Puram, FR012 Chennai: no sales, nearly no stock) stay unmapped.
+# partner at that address in the owner's store status sheet (2 Nov 2026). Stores with no partner of ours (FR001 Hyd,
+# FR008 SSN, FR010 Chandigarh, FR012 Chennai: no sales, nearly no stock) stay unmapped. FR006 SCW and FR011 RK Puram: owner
+# 2026-12-02, closed RLS stores (their own closed locations, above).
 FRANCHISE_STORES = [
     ("FR002 - GGN Franchise", "CONSIGN_FR_RLS_GGN", "RLS Enterprise Gurugram, Galleria Market DLF Phase 4, Gurugram"),
     ("FR019 - RLS AIPL Franchise", "CONSIGN_FR_RLS_GGN_AIPL", "RLS Enterprise Gurugram AIPL, AIPL Joy Central, Sector 65"),
@@ -209,11 +224,13 @@ FRANCHISE_STORES = [
     ("FR004 - Kochi Franchise", "CONSIGN_FR_BEARTH", "B Earth Home Decor LLP, Kadavanthara, Cochin (the only Kochi franchise)"),
     ("FR007 - Glimpses Franchise", "CONSIGN_FR_GLIMPSESS", "Glimpsess (same name)"),
     ("FR014 - Glimpsess - WH", "CONSIGN_FR_GLIMPSESS", "Glimpsess (same name; its warehouse)"),
+    ("FR006 - SCW Franchise", "CONSIGN_FR_RLS_SCW", "Owner 2026-12-02: RLS franchise store, closed"),
+    ("FR011 - RK Puram Franchise", "CONSIGN_FR_RLS_RKPURAM", "Owner 2026-12-02: RLS franchise store, closed"),
 ]
 for store, code, ev in FRANCHISE_STORES:
     for src, field in (("FRANCHISE_RETAIL_SALES", "CHANNELNAME"), ("FRANCHISE_RETAIL_RETURN", "CHANNELNAME"),
                        ("FRANCHISE_INVENTORY_SNAPSHOT", "location column header")):
-        LA.append((src, field, store, code, False, "Store status sheet 2026-11-02 address: " + ev))
+        LA.append((src, field, store, code, ev.startswith("Owner"), ev if ev.startswith("Owner") else "Store status sheet 2026-11-02 address: " + ev))
 
 # ---------------------------------------------------------------- TRANSFER PREFIXES (sending location of outward documents)
 PFX = [("AMD/DC","FBA_AMD2",24),("BOM/STK","FBA_BOM5",19),("FBA/STK","FBA_JAIPUR",4),("FBAHYD/STK","FBA_HYD",32),("FBAQ2/STK","FBA_PNQ2",9),
