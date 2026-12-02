@@ -3,4 +3,5 @@ psycopg[binary]==3.2.3
 openpyxl==3.1.5
 xlrd==2.0.2
 pandas==2.2.3        # used by seeds/coverage_check.py and reconcile.py; pinned 30 Nov 2026: Windows Smart App Control blocks pandas 3.1.1
-pytest>=8
+pytest==9.2.0
+python-dotenv==1.2.4  # dw.py imports it
