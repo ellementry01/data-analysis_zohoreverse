@@ -13,7 +13,7 @@ from ..db import get_engine, get_session
 from ..deps import current_user, dataset_of, editor, viewer
 from ..serializers import connector_out, dataset_out, iso, relationship_out
 from ..services import datasets as dsvc
-from ..services.connectors import REGISTRY, ConnectorError, get_connector, sanitize_config, sync_dataset, test_connection
+from ..services.connectors import REGISTRY, ConnectorError, cap_note, get_connector, sanitize_config, sync_dataset, test_connection
 from ..services.datasets import DatasetError
 from ..services.ingest import IngestError
 from ..services.naming import q
@@ -171,10 +171,18 @@ def export_dataset(ds_id: int, format: str = Query("csv", pattern="^(csv|xlsx)$"
                    db: Session = Depends(get_session)):
     ds = dataset_of(db, ws, ds_id)
     cols = [c for c in ds.columns]
+    # 2 Dec 2026 review (Batch C): never the whole table without a cap. One row more than the cap shows it was cut,
+    # and the response says so (X-Truncated / X-Row-Limit headers; the browser shows a message).
+    from ..config import get_settings
+
+    limit = int(get_settings().export_row_limit)
     with get_engine().connect() as conn:
-        rows = conn.execute(text(f"SELECT {', '.join(q(c.name) for c in cols)} FROM {q(ws.schema_name)}.{q(ds.slug)}")).all()
+        rows = conn.execute(text(f"SELECT {', '.join(q(c.name) for c in cols)} FROM {q(ws.schema_name)}.{q(ds.slug)} "
+                                 f"LIMIT {limit + 1}")).all()
+    truncated = len(rows) > limit
     headers = [c.display_name for c in cols]
-    return tabular_response(ds.slug, headers, [[to_jsonable(v) for v in r] for r in rows], format)
+    return tabular_response(ds.slug, headers, [[to_jsonable(v) for v in r] for r in rows[:limit]], format,
+                            row_limit=limit if truncated else None)
 
 
 def _csv_safe(v):
@@ -185,7 +193,10 @@ def _csv_safe(v):
     return v
 
 
-def tabular_response(name: str, headers: list[str], rows: list[list], fmt: str) -> StreamingResponse:
+def tabular_response(name: str, headers: list[str], rows: list[list], fmt: str, row_limit: int | None = None) -> StreamingResponse:
+    """A CSV or Excel download. row_limit is set when the rows were cut at that cap: the response then carries
+    X-Truncated: true and X-Row-Limit, so the cut is reported, not silent (the file itself holds only data)."""
+    extra = {"X-Truncated": "true", "X-Row-Limit": str(int(row_limit))} if row_limit else {}
     headers = [_csv_safe(h) for h in headers]
     rows = [[_csv_safe(v) for v in r] for r in rows]
     if fmt == "xlsx":
@@ -200,7 +211,7 @@ def tabular_response(name: str, headers: list[str], rows: list[list], fmt: str) 
         wb.save(buf)
         buf.seek(0)
         return StreamingResponse(buf, media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-                                 headers={"Content-Disposition": f'attachment; filename="{name}.xlsx"'})
+                                 headers={"Content-Disposition": f'attachment; filename="{name}.xlsx"', **extra})
     import csv
 
     sio = io.StringIO()
@@ -208,7 +219,7 @@ def tabular_response(name: str, headers: list[str], rows: list[list], fmt: str) 
     w.writerow(headers)
     w.writerows(rows)
     return StreamingResponse(iter([sio.getvalue().encode("utf-8-sig")]), media_type="text/csv",
-                             headers={"Content-Disposition": f'attachment; filename="{name}.csv"'})
+                             headers={"Content-Disposition": f'attachment; filename="{name}.csv"', **extra})
 
 
 # ----------------------------------------------------------------------------------------------- columns
@@ -533,7 +544,13 @@ def connector_import(cid: int, body: ConnectorImportIn, ws: m.Workspace = Depend
             db.add(m.RefreshSchedule(workspace_id=ws.id, dataset_id=ds.id, interval_minutes=max(5, body.refresh_minutes),
                                      last_run_at=datetime.now().astimezone()))
             db.commit()
-        created.append(dataset_out(ds, full=False))
+        out = dataset_out(ds, full=False)
+        note = cap_note(df)   # 2 Dec 2026 review, B3: say when the row cap cut the table
+        if note:
+            out["warning"] = note
+            ds.source_info = {**(ds.source_info or {}), "truncated_at": df.attrs["truncated_at"]}
+            db.commit()
+        created.append(out)
     return created
 
 

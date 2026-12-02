@@ -14,10 +14,10 @@ interface Thread { id: number; title: string; updated_at: string; message_count:
 const STARTERS = ["What does this dashboard show?", "What stands out on this dashboard?", "Which caveats should I keep in mind here?"];
 
 /** The dashboard's own assistant: it already knows the dashboard and what is on screen, so questions need no context. */
-export function AssistantPanel({ wsId, base, dash, filters, drill, focus, onClearFocus, onClose, streaming = false, memory = false, pendingQuestion = null }:
+export function AssistantPanel({ wsId, base, dash, filters, drill, focus, onClearFocus, onClose, streaming = false, memory = false, pendingQuestion = null, onPendingAsked }:
   { wsId: number; base: string; dash: Dashboard; filters: DashFilter[]; drill: DrillState; focus: Widget | null;
     onClearFocus: () => void; onClose: () => void; streaming?: boolean; memory?: boolean;
-    pendingQuestion?: { text: string; n: number } | null }) {
+    pendingQuestion?: { text: string; n: number } | null; onPendingAsked?: () => void }) {
   const toast = useToast();
   const root = `/workspaces/${wsId}/dashboards/key/${encodeURIComponent(dash.key)}/assistant`;
   const threads = useAsync(() => api.get<Thread[]>(`${root}/conversations`), [root]);
@@ -40,25 +40,44 @@ export function AssistantPanel({ wsId, base, dash, filters, drill, focus, onClea
   useEffect(() => { endRef.current?.scrollIntoView({ behavior: "smooth" }); }, [msgs, busy, live.length]);
   useEffect(() => { if (focus) inputRef.current?.focus(); }, [focus?.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // Which thread is on screen: bumped on every switch (as on the Ask page). A thread load or an answer that
+  // arrives after the user moved to another thread is ignored, so one thread's messages never show in another.
+  const view = useRef(0);
+  const switchView = () => {
+    const mine = ++view.current;
+    setBusy(false);
+    setLive([]);
+    return mine;
+  };
   const open = async (id: number) => {
+    const mine = switchView();
+    setShowThreads(false);
+    // show the new thread at once, so a question typed while it loads goes to this thread, not the previous one
+    if (id !== conv) setMsgs([]);
+    setConv(id);
     try {
       const c = await api.get<{ messages: Msg[] }>(`/workspaces/${wsId}/conversations/${id}`);
+      if (view.current !== mine) return;
       setMsgs(c.messages);
       setConv(id);
-      setShowThreads(false);
     } catch (e: any) {
-      toast("error", e.message);
+      if (view.current === mine) toast("error", e.message);
     }
   };
-  const fresh = () => { setConv(null); setMsgs([]); setShowThreads(false); };
-  // a "worth a look" item asked from the dashboard: ask it once, in a new conversation
+  const fresh = () => { switchView(); setConv(null); setMsgs([]); setShowThreads(false); };
+  // a "worth a look" item asked from the dashboard: ask it once, in a new conversation, then tell the dashboard
+  // it was asked so that closing and reopening the panel (a fresh mount) does not ask it again (a paid AI call)
   const asked = useRef(0);
   useEffect(() => {
-    if (pendingQuestion && pendingQuestion.n !== asked.current && !busy) {
+    if (pendingQuestion && pendingQuestion.n !== asked.current) {
       asked.current = pendingQuestion.n;
-      setConv(null);
-      setMsgs([]);
-      askRef.current?.(pendingQuestion.text, true);
+      if (!busy) {
+        switchView();
+        setConv(null);
+        setMsgs([]);
+        askRef.current?.(pendingQuestion.text, true);
+      }
+      onPendingAsked?.();
     }
   }, [pendingQuestion?.n]); // eslint-disable-line react-hooks/exhaustive-deps
   const remove = async (id: number) => {
@@ -70,6 +89,8 @@ export function AssistantPanel({ wsId, base, dash, filters, drill, focus, onClea
   const ask = async (question: string, newThread = false) => {
     if (!question.trim() || busy) return;
     const thread = newThread ? null : conv;
+    const mine = view.current;
+    const current = () => view.current === mine;
     setInput("");
     setMsgs((m) => [...m, { role: "user", content: focus ? `About “${focus.title}”: ${question}` : question }]);
     setBusy(true);
@@ -79,6 +100,7 @@ export function AssistantPanel({ wsId, base, dash, filters, drill, focus, onClea
       focus_widget_id: focus?.id ?? null,
     };
     const done = (a: Answer) => {
+      if (!current()) { threads.reload(); return; } // the user switched thread meanwhile; it is saved in its own thread
       setMsgs((m) => [...m, { id: a.message_id, role: "assistant", content: a.text, payload: a }]);
       if (a.conversation_id && a.conversation_id !== thread) setConv(a.conversation_id);
       threads.reload();
@@ -91,6 +113,7 @@ export function AssistantPanel({ wsId, base, dash, filters, drill, focus, onClea
         let answered = false;
         let failure: string | null = null;
         await api.stream(`${root}/ask/stream`, { question, conversation_id: thread, screen_state }, (e) => {
+          if (!current() && e.type !== "answer" && e.type !== "error") return;
           if (e.type === "step") setLive((s) => [...s, { n: e.n, tool: e.tool, label: e.label }]);
           else if (e.type === "step_done") setLive((s) => s.map((x) => (x.n === e.n ? { ...x, ok: e.ok, label: e.label, row_count: e.rows } : x)));
           else if (e.type === "checking") setLive((s) => [...s, { n: 99, tool: "check", label: e.label }]);
@@ -103,10 +126,12 @@ export function AssistantPanel({ wsId, base, dash, filters, drill, focus, onClea
         done(await api.post<Answer>(`${root}/ask`, { question, conversation_id: thread, screen_state }));
       }
     } catch (e: any) {
-      setMsgs((m) => [...m, { role: "assistant", content: e.message, payload: { type: "error", text: e.message } }]);
+      if (current()) setMsgs((m) => [...m, { role: "assistant", content: e.message, payload: { type: "error", text: e.message } }]);
     } finally {
-      setBusy(false);
-      setLive([]);
+      if (current()) {
+        setBusy(false);
+        setLive([]);
+      }
     }
   };
 
@@ -172,7 +197,7 @@ export function AssistantPanel({ wsId, base, dash, filters, drill, focus, onClea
             </div>
           </div>
         )}
-        {msgs.map((m, i) => <ChatMessage key={i} m={m} onAsk={ask} wsId={wsId} base={base} compact onFeedback={(f) => rate(i, m, f)} />)}
+        {msgs.map((m, i) => <ChatMessage key={`${conv ?? "new"}:${i}`} m={m} onAsk={ask} wsId={wsId} base={base} compact onFeedback={(f) => rate(i, m, f)} />)}
         {busy && (
           <div className="py-2 text-sm text-slate-500">
             <Spinner label={live.length ? "Working it out…" : "Looking at the dashboard…"} />

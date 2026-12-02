@@ -37,6 +37,9 @@ docker compose ps
 | `ELLEMENTRY_SECRET_KEY` | unset | Fernet key for saved connector passwords |
 | `ELLEMENTRY_CONN_<NAME>` | — | Connector passwords, referenced by name |
 | `QUERY_TIMEOUT_MS` / `AI_QUERY_TIMEOUT_MS` / `QUERY_ROW_LIMIT` | 15000 / 10000 / 5000 | Guard rails |
+| `APP_TIMEZONE` | Asia/Kolkata | The business "today" (review A1, 2 Dec 2026); never the server clock |
+| `EXPORT_ROW_LIMIT` | 500000 | Most rows in a dataset or report export; a cut export says so (review C, 2 Dec 2026) |
+| `LOADTEST_DOCKER_DB` | (unset) | `scripts/load_test.py` only: a container name to sample the database through docker exec; unset = direct connection |
 | `MAX_UPLOAD_MB` | 200 | |
 | `UPLOAD_DIR` | `backend/data/uploads` (`/data/uploads` in Docker) | |
 | `AI_DAILY_LIMIT_USER_INR` / `AI_MONTHLY_LIMIT_INR` | 100 / 3000 | Spend caps in rupees (0 = off): per user per Indian calendar day, and for everyone per month. When reached, Claude is not called and the offline engine answers with a note. Placeholders until the owner sets the budget |

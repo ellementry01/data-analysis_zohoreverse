@@ -62,7 +62,30 @@ def hidden_dataset_ids(db: Session, ws: m.Workspace) -> set[int]:
     hidden_slugs = {slug for slug, rs in by_slug.items() if not any(_matches(r, user, role) for r in rs)}
     if not hidden_slugs:
         return set()
+    hidden_slugs |= _query_tables_reading(db, ws, hidden_slugs)
     return {i for (i,) in db.query(m.Dataset.id).filter(m.Dataset.workspace_id == ws.id, m.Dataset.slug.in_(hidden_slugs))}
+
+
+def _query_tables_reading(db: Session, ws: m.Workspace, hidden_slugs: set[str]) -> set[str]:
+    """Query tables that read a hidden dataset, directly or through another query table, are hidden too: otherwise a
+    query table would show the hidden rows to anyone who may see the query table (2 Dec 2026 review, B1)."""
+    from .sql_safety import referenced_tables
+
+    deps = {}
+    for slug, info, sql in db.query(m.Dataset.slug, m.Dataset.source_info, m.Dataset.query_sql).filter(
+            m.Dataset.workspace_id == ws.id, m.Dataset.kind == "query_table"):
+        # depends_on is recorded when the query table is saved; the SQL itself is the fallback for older rows
+        recorded = (info or {}).get("depends_on")
+        deps[slug] = set(recorded) if recorded is not None else (referenced_tables(sql) if sql else set())
+    out: set[str] = set()
+    changed = True
+    while changed:
+        changed = False
+        for slug, d in deps.items():
+            if slug not in out and d & (hidden_slugs | out):
+                out.add(slug)
+                changed = True
+    return out
 
 
 def visible_dashboards(db: Session, ws: m.Workspace, query=None) -> list[m.Dashboard]:

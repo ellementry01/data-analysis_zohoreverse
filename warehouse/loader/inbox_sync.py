@@ -71,7 +71,8 @@ def target_path(meta: dict) -> tuple[str, str, str]:
     if kind == "state":
         d = meta["as_of"]
         fy_day = meta.get("period_to") or d              # the financial year the report covers, not the day it was run
-        span = f"{meta["period_from"]}..{meta["period_to"]}, " if meta.get("period_from") and meta.get("period_to") else ""
+        # 2 Dec 2026 review: single quotes inside the f-string (double quotes there need Python 3.12+)
+        span = f"{meta['period_from']}..{meta['period_to']}, " if meta.get("period_from") and meta.get("period_to") else ""
         return f"state/{src}__{fy_label(date.fromisoformat(fy_day))}{ext}", d, f"{span}as of {d}"
     if kind == "master":
         d = meta["as_of"]
@@ -83,7 +84,14 @@ def collect_one(exports: Path, report: Path, meta: dict, dry_run: bool = False) 
     """Keep a report the loader cannot read yet, unchanged, under exports/_collected/<source>/. No manifest line."""
     dest = exports / "_collected" / meta["source"] / report.name
     if dest.exists():
-        return "skipped (already collected)"
+        # 2 Dec 2026 review (Batch C): a DIFFERENT file with an already-collected name was skipped and lost. The same file
+        # again is still skipped; a different one is kept beside it with a __<sha8> suffix, as for _originals (B7).
+        sha = sha256_of(report)
+        if sha256_of(dest) == sha:
+            return "skipped (already collected)"
+        dest = dest.with_name(dest.stem + f"__{sha[:8]}" + dest.suffix)
+        if dest.exists() and sha256_of(dest) == sha:
+            return "skipped (already collected)"
     if dry_run:
         return f"would collect as {dest.relative_to(exports).as_posix()}"
     dest.parent.mkdir(parents=True, exist_ok=True)
@@ -130,12 +138,17 @@ def file_one(exports: Path, report: Path, meta: dict, known: set[str], dry_run: 
     origin = meta.get("origin", "expand")          # "expand" (ERP export) or "portals" (Blinkit / Instamart, 30 Nov 2026)
     orig_dir = exports / "_originals" / f"{origin}_{meta['downloaded_at'][:10]}"
     orig_dir.mkdir(parents=True, exist_ok=True)
-    shutil.copy2(report, orig_dir / report.name)
+    orig = orig_dir / report.name
+    if orig.exists() and sha256_of(orig) != sha:
+        # 2 Dec 2026 review B7: a different file of the same name the same day never replaces the copy as received:
+        # keep both (the same file again is copied over itself, as before)
+        orig = orig.with_name(orig.stem + f"__{sha[:8]}" + orig.suffix)
+    shutil.copy2(report, orig)
     dest.parent.mkdir(parents=True, exist_ok=True)
     shutil.copy2(report, dest)
     how = "daily Expand export" if origin == "expand" else "daily portal download, converted by loader.normalise_qc_portals"
     append_manifest(exports, {"source": meta["source"], "file": rel, "as_of": as_of, "sha256": sha, "rows": "", "period": period,
-                              "original": f"_originals/{origin}_{meta['downloaded_at'][:10]}/{report.name}",
+                              "original": orig.relative_to(exports).as_posix(),
                               "note": f"{how}, downloaded {meta['downloaded_at']}"
                                       + ("; as-of assumed: the day it was downloaded" if as_of and origin == "expand" else "")})
     known.add(sha)

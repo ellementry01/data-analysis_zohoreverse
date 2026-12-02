@@ -1,7 +1,7 @@
 import { useRef, useState } from "react";
 import type * as echarts from "echarts";
 import { Code2, Download, Image, LayoutDashboard, Lightbulb, Table2 } from "lucide-react";
-import { api, Dashboard, QueryResult, QuerySpec } from "../api/client";
+import { api, Dashboard, QueryResult, QuerySpec, truncatedNote } from "../api/client";
 import { ChartView, CHART_TYPES, PointClick } from "./Chart";
 import { Button, cx, Modal, Select, useAsync, useToast } from "./ui";
 
@@ -52,7 +52,10 @@ export function ResultPanel({ res, chartType, onChartType, spec, title, wsId, he
   const toast = useToast();
   const exportData = async (format: "csv" | "xlsx") => {
     try {
-      if (spec) await api.download(`/workspaces/${wsId}/query/export?format=${format}`, spec, `${title || "report"}.${format}`);
+      if (spec) {
+        const note = truncatedNote(await api.download(`/workspaces/${wsId}/query/export?format=${format}`, spec, `${title || "report"}.${format}`));
+        if (note) toast("info", note);
+      }
       else {
         const csv = [res.columns.map((c) => c.label).join(","), ...res.rows.map((r) => r.map((v) => (v === null ? "" : `"${String(v).replace(/"/g, '""')}"`)).join(","))].join("\n");
         const a = document.createElement("a");

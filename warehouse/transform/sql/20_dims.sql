@@ -174,12 +174,16 @@ WHERE (core.dim_product.product_name, core.dim_product.item_type, core.dim_produ
        EXCLUDED.product_family, EXCLUDED.hsn_code, EXCLUDED.uom, coalesce(EXCLUDED.ean_code, core.dim_product.ean_code),
        EXCLUDED.lifecycle_status, EXCLUDED.current_mrp, EXCLUDED.current_cost, least(EXCLUDED.first_seen_date, core.dim_product.first_seen_date));
 
--- Product history (type 2) for lifecycle, MRP, category, collection, dated by the master's as-of date.
+-- Product history (type 2) for lifecycle, MRP, category, collection, dated by the newest product file of any kind.
+-- B13 (2 Dec 2026): was the September PRODUCT_MASTER only, so a change from the range file or the ERP product list was
+-- dated 15 Sep and written over the old version instead of opening a new one.
 CREATE TEMP TABLE hist_basis ON COMMIT DROP AS
-SELECT coalesce((SELECT as_of_date FROM meta.load_batch WHERE source_name='PRODUCT_MASTER' AND status='LOADED' ORDER BY as_of_date DESC, batch_id DESC LIMIT 1),
-                (SELECT max(snapshot_date) FROM stg.inventory_snapshot)) AS as_of,
-       coalesce((SELECT batch_id FROM meta.load_batch WHERE source_name='PRODUCT_MASTER' AND status='LOADED' ORDER BY as_of_date DESC, batch_id DESC LIMIT 1),
-                (SELECT max(batch_id) FROM meta.load_batch WHERE status='LOADED')) AS batch_id;
+WITH newest AS (SELECT as_of_date, batch_id FROM meta.load_batch
+                WHERE source_name IN ('PRODUCT_MASTER', 'PRODUCT_RANGE', 'ERP_PRODUCT_MASTER_LIST', 'ERP_ITEM_MASTER')
+                  AND status = 'LOADED' AND as_of_date IS NOT NULL
+                ORDER BY as_of_date DESC, batch_id DESC LIMIT 1)
+SELECT coalesce((SELECT as_of_date FROM newest), (SELECT max(snapshot_date) FROM stg.inventory_snapshot)) AS as_of,
+       coalesce((SELECT batch_id FROM newest), (SELECT max(batch_id) FROM meta.load_batch WHERE status='LOADED')) AS batch_id;
 
 -- same-day re-run: update the current version in place
 UPDATE core.dim_product_history h SET lifecycle_status = p.lifecycle_status, mrp = p.current_mrp, category = p.category, collection = p.collection

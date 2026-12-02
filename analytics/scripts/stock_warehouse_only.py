@@ -7,16 +7,23 @@ place (PUT per widget). It never rebuilds a dashboard, and touches only the widg
     python scripts/stock_warehouse_only.py [--base http://localhost:8000] [--workspace 34] [--dry-run]
 
 Run after configure_warehouse_workspace.py has synced stock_position_latest / stock_position_daily (stock_category).
+Dashboards are found by key (build_executive_dashboards.DASHBOARD_META), not by name. Every call is checked: a failed
+widget is reported and the others still go ahead. Sign-in: the API token in ELLEMENTRY_API_TOKEN, as in
+build_executive_dashboards.py. The exit code is 1 when anything failed or was not found.
 """
 from __future__ import annotations
 
 import argparse
 import copy
 import json
-import os
 import sys
 import urllib.error
 import urllib.request
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).parent))
+# the dashboards' keys, and the same sign-in as build_executive_dashboards.py (Bearer <ELLEMENTRY_API_TOKEN>, never printed)
+from build_executive_dashboards import DASHBOARD_META, _headers  # noqa: E402
 
 OLD = {"field": "stock_position_latest.location_group", "op": "neq", "value": "At partners (no opening balance)"}
 WAREHOUSE = {"field": "stock_position_latest.stock_category", "op": "eq", "value": "Warehouse"}
@@ -71,28 +78,34 @@ def main() -> int:
     ap.add_argument("--dry-run", action="store_true")
     a = ap.parse_args()
     base = f"{a.base}/api/workspaces/{a.workspace}"
-    h = {"Content-Type": "application/json"}
-    if os.environ.get("ELLEMENTRY_API_TOKEN", "").strip():
-        h["Authorization"] = "Bearer " + os.environ["ELLEMENTRY_API_TOKEN"].strip()
 
     def call(method, path, body=None):
-        req = urllib.request.Request(base + path, method=method, headers=h,
+        """(HTTP status, JSON body or a short text). Never raises for an HTTP error or a dropped connection (status 0)."""
+        req = urllib.request.Request(base + path, method=method, headers=_headers(),
                                      data=json.dumps(body).encode() if body is not None else None)
         try:
             with urllib.request.urlopen(req, timeout=120) as r:
                 return r.status, json.loads(r.read() or b"null")
         except urllib.error.HTTPError as e:
             return e.code, e.read().decode(errors="replace")[:400]
+        except (urllib.error.URLError, OSError) as e:
+            return 0, f"no answer from {a.base} ({e})"
 
     s, boards = call("GET", "/dashboards")
+    if s in (401, 403):
+        print(f"not signed in (HTTP {s}): set ELLEMENTRY_API_TOKEN to an API token (Administration -> API tokens)")
+        return 1
     if s != 200:
         print("could not list dashboards:", s, boards); return 1
     problems = 0
     for name, plan in PLAN.items():
-        b = next((x for x in boards if x["name"] == name), None)
+        key = DASHBOARD_META[name][0]
+        b = next((x for x in boards if x.get("key") == key), None)
         if not b:
-            print(f"MISSING dashboard {name}"); problems += 1; continue
+            print(f"MISSING dashboard {name} (no dashboard with the key '{key}')"); problems += 1; continue
         s, d = call("GET", f"/dashboards/{b['id']}")
+        if s != 200:
+            print(f"FAILED to read dashboard {name} ({b['id']}): {s} {d}; its widgets were not touched"); problems += 1; continue
         by_title = {w["title"]: w for w in d["widgets"]}
         for old_title, (title, how) in plan.items():
             w = by_title.get(old_title) or by_title.get(title)

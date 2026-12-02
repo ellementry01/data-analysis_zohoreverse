@@ -3,7 +3,7 @@ import { Link, useParams } from "react-router-dom";
 import GridLayout, { Layout, WidthProvider } from "react-grid-layout";
 import type * as echarts from "echarts";
 import { ArrowLeft, ChevronLeft, ClipboardCheck, Copy, Download, Filter, GripHorizontal, Image, LayoutTemplate, Maximize2, MessageSquareText, Pencil, Plus, Printer, RefreshCw, Settings2, Trash2, X } from "lucide-react";
-import { api, Dashboard, DashFilter, emptySpec, QueryResult, QuerySpec, Report, SpecFilter, Widget } from "../api/client";
+import { api, Dashboard, DashFilter, emptySpec, QueryResult, QuerySpec, Report, SpecFilter, truncatedNote, Widget } from "../api/client";
 import { AssistantPanel, DrillState } from "../components/AssistantPanel";
 import { Insights, IssueBrief, IssueStrip, TileIssueBadge, WorthALook } from "../components/DataNotes";
 import { ChartView, CHART_TYPES, PointClick } from "../components/Chart";
@@ -17,7 +17,14 @@ const Grid = WidthProvider(GridLayout);
 
 interface DrillStep { label: string; filters: SpecFilter[]; dimension?: any; time_range?: any }
 
+/** Keyed by dashboard, so switching dashboards starts clean: the assistant's conversation, focus,
+ *  drills and a pending "worth a look" question never carry over to another dashboard. */
 export default function DashboardView() {
+  const { dashId } = useParams();
+  return <DashboardViewInner key={dashId} />;
+}
+
+function DashboardViewInner() {
   const { dashId } = useParams();
   const { ws, base, canEdit, model } = useWs();
   const toast = useToast();
@@ -27,7 +34,9 @@ export default function DashboardView() {
   const chatAvailable = !!me.data?.features?.dashboard_chat && ws.role === "admin";
   const [chatOpen, setChatOpen] = useState(false);
   const [focus, setFocus] = useState<Widget | null>(null);
+  // a "worth a look" question waiting for the assistant; cleared once asked so reopening the chat does not ask it again
   const [pending, setPending] = useState<{ text: string; n: number } | null>(null);
+  const pendingSeq = useRef(0);
   // Phase 5: known data issues on this dashboard and "worth a look" (computed after the data changed; no AI)
   const insights = useAsync(() => (me.data?.features?.data_issues && q.data?.key
     ? api.get<Insights>(`/workspaces/${ws.id}/dashboards/key/${encodeURIComponent(q.data.key)}/insights`)
@@ -47,6 +56,7 @@ export default function DashboardView() {
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [full, setFull] = useState<Widget | null>(null);
   const layoutTimer = useRef<any>(null);
+  const pendingLayout = useRef<Layout[] | null>(null);
   const d = q.data;
 
   useEffect(() => {
@@ -55,13 +65,22 @@ export default function DashboardView() {
 
   const activeFilters = useMemo(() => (d?.filters || []).map((f) => ({ ...f, value: filterValues[f.id] ?? f.value })), [d?.filters, filterValues]);
 
+  // Save a moved or resized tile (debounced). Anything that reloads the dashboard first saves a pending
+  // move, or the reload would bring back the old position and the grid would snap the tile back.
+  const flushLayout = async () => {
+    clearTimeout(layoutTimer.current);
+    const layout = pendingLayout.current;
+    pendingLayout.current = null;
+    if (!layout || !d) return;
+    await api.put(`/workspaces/${ws.id}/dashboards/${d.id}/layout`, layout.map((l) => ({ id: Number(l.i), x: l.x, y: l.y, w: l.w, h: l.h })))
+      .catch((e) => toast("error", e.message));
+  };
+  const reload = () => flushLayout().then(() => q.reload());
   const onLayout = (layout: Layout[]) => {
     if (!edit || !d) return;
+    pendingLayout.current = layout;
     clearTimeout(layoutTimer.current);
-    layoutTimer.current = setTimeout(() => {
-      api.put(`/workspaces/${ws.id}/dashboards/${d.id}/layout`, layout.map((l) => ({ id: Number(l.i), x: l.x, y: l.y, w: l.w, h: l.h })))
-        .catch((e) => toast("error", e.message));
-    }, 500);
+    layoutTimer.current = setTimeout(flushLayout, 500);
   };
   const saveDefaults = async () => {
     if (!d) return;
@@ -75,7 +94,7 @@ export default function DashboardView() {
   const removeWidget = async (w: Widget) => {
     if (!confirm(`Remove "${w.title}"?`)) return;
     await api.del(`/workspaces/${ws.id}/dashboards/${dashId}/widgets/${w.id}`);
-    q.reload();
+    reload();
   };
   const saveAsTemplate = async () => {
     if (!d) return;
@@ -100,7 +119,7 @@ export default function DashboardView() {
         <Link to={`${base}/dashboards`} className="text-slate-400 hover:text-slate-700"><ArrowLeft className="h-4 w-4" /></Link>
         {edit ? (
           <input className={inputCls + " max-w-sm text-lg font-semibold"} defaultValue={d.name}
-            onBlur={(e) => e.target.value !== d.name && api.put(`/workspaces/${ws.id}/dashboards/${d.id}`, { ...d, name: e.target.value, filters: d.filters }).then(() => q.reload())} />
+            onBlur={(e) => e.target.value !== d.name && api.put(`/workspaces/${ws.id}/dashboards/${d.id}`, { ...d, name: e.target.value, filters: d.filters }).then(reload)} />
         ) : <h1 className="text-xl font-semibold text-slate-900">{d.name}</h1>}
         {d.is_template && <Badge tone="violet">template</Badge>}
         <div className="ml-auto flex flex-wrap gap-2">
@@ -117,14 +136,14 @@ export default function DashboardView() {
           {canEdit && <Button size="sm" onClick={saveAsTemplate}><LayoutTemplate className="h-3.5 w-3.5" /> Save as template</Button>}
           {canEdit && edit && <Button size="sm" onClick={() => setFiltersOpen(true)}><Settings2 className="h-3.5 w-3.5" /> Filters</Button>}
           {canEdit && edit && <Button size="sm" onClick={() => setEditing("new")}><Plus className="h-3.5 w-3.5" /> Add widget</Button>}
-          {canEdit && <Button size="sm" variant={edit ? "primary" : "secondary"} onClick={() => { setEdit(!edit); if (edit) q.reload(); }}><Pencil className="h-3.5 w-3.5" /> {edit ? "Done" : "Edit"}</Button>}
+          {canEdit && <Button size="sm" variant={edit ? "primary" : "secondary"} onClick={() => { setEdit(!edit); if (edit) reload(); }}><Pencil className="h-3.5 w-3.5" /> {edit ? "Done" : "Edit"}</Button>}
         </div>
       </div>
       <h1 className="mb-2 hidden text-xl font-semibold print:block">{d.name}</h1>
       {d.description && <p className="mb-3 max-w-6xl whitespace-pre-line text-xs leading-relaxed text-slate-500">{d.description}</p>}
       {insights.data && <IssueStrip issues={insights.data.issues} widgetTitles={Object.fromEntries(d.widgets.map((w) => [w.id, w.title]))} />}
       {insights.data && !edit && <div className="no-print"><WorthALook data={insights.data.worth_a_look}
-        onAsk={chatAvailable ? (text) => { setFocus(null); setChatOpen(true); setPending((p) => ({ text, n: (p?.n || 0) + 1 })); } : undefined} /></div>}
+        onAsk={chatAvailable ? (text) => { setFocus(null); setChatOpen(true); setPending({ text, n: ++pendingSeq.current }); } : undefined} /></div>}
 
       <div className="no-print mb-3 flex flex-wrap items-center gap-3 rounded-lg border border-slate-200 bg-white px-3 py-2 shadow-card">
         <Filter className="h-4 w-4 text-slate-400" />
@@ -165,8 +184,8 @@ export default function DashboardView() {
         </Grid>
       )}
 
-      {editing && <WidgetEditor dash={d} widget={editing === "new" ? null : editing} onClose={() => setEditing(null)} onSaved={() => { setEditing(null); q.reload(); }} />}
-      {filtersOpen && <FiltersEditor dash={d} onClose={() => setFiltersOpen(false)} onSaved={() => { setFiltersOpen(false); q.reload(); }} />}
+      {editing && <WidgetEditor dash={d} widget={editing === "new" ? null : editing} onClose={() => setEditing(null)} onSaved={() => { setEditing(null); reload(); }} />}
+      {filtersOpen && <FiltersEditor dash={d} onClose={() => setFiltersOpen(false)} onSaved={() => { setFiltersOpen(false); reload(); }} />}
       {full && (
         <Modal open wide title={full.title} onClose={() => setFull(null)}>
           <div className="h-[60vh]"><WidgetBody w={full} dashId={d.id} filters={activeFilters} compare={compare} tick={tick} /></div>
@@ -177,7 +196,7 @@ export default function DashboardView() {
       <AssistantPanel wsId={ws.id} base={base} dash={d} filters={activeFilters} drill={drills} focus={focus}
         onClearFocus={() => setFocus(null)} onClose={() => { setChatOpen(false); setFocus(null); }}
         streaming={!!me.data?.features?.agent_loop} memory={!!me.data?.features?.agent_loop && !!me.data?.features?.memory}
-        pendingQuestion={pending} />
+        pendingQuestion={pending} onPendingAsked={() => setPending(null)} />
     )}
     </div>
   );
@@ -288,6 +307,7 @@ function WidgetCard({ w, dashId, filters, compare, tick, edit, onEdit, onRemove,
   { w: Widget; dashId: number; filters: DashFilter[]; compare: string; tick: number; edit: boolean; onEdit: () => void; onRemove: () => void; onFull: () => void;
     onAsk?: () => void; onDrill?: (wid: number, steps: { field: string; value: any }[]) => void; issues?: IssueBrief[] }) {
   const { ws, model } = useWs();
+  const toast = useToast();
   const [drill, setDrill] = useState<DrillStep[]>([]);
   useEffect(() => {
     // tell the dashboard's assistant which values this widget is drilled into (date drills change the period instead)
@@ -303,7 +323,9 @@ function WidgetCard({ w, dashId, filters, compare, tick, edit, onEdit, onRemove,
     const last = drill[drill.length - 1];
     const fl = withDrillRange(filters, last);
     api.post<QueryResult>(`/workspaces/${ws.id}/dashboards/${dashId}/widgets/${w.id}/data`, { filters: fl, drill: drill.flatMap((s) => s.filters), drill_dimension: last?.dimension || null })
-      .then((r) => api.download(`/workspaces/${ws.id}/query/export?format=xlsx`, r.applied_spec, `${w.title}.xlsx`));
+      .then((r) => api.download(`/workspaces/${ws.id}/query/export?format=xlsx`, r.applied_spec, `${w.title}.xlsx`))
+      .then((cut) => { const note = truncatedNote(cut); if (note) toast("info", note); })
+      .catch((e) => toast("error", e.message || "Export failed"));
   };
   return (
     <div className="group relative flex h-full flex-col rounded-lg border border-slate-200 bg-white shadow-card">
@@ -351,9 +373,10 @@ function WidgetEditor({ dash, widget, onClose, onSaved }: { dash: Dashboard; wid
         const r = reports.data!.find((x) => String(x.id) === reportId)!;
         await api.post(`/workspaces/${ws.id}/dashboards/${dash.id}/widgets`, { title: title || r.name, chart_type: r.chart_type, report_id: r.id, options });
       } else {
-        const body = { title: title || "Chart", chart_type: chart, spec: withAliases(spec, model), options, layout: widget?.layout };
+        // no layout: the tile's position belongs to the layout save (the widget here may hold a pre-drag position)
+        const body = { title: title || "Chart", chart_type: chart, spec: withAliases(spec, model), options };
         if (widget) await api.put(`/workspaces/${ws.id}/dashboards/${dash.id}/widgets/${widget.id}`, body);
-        else await api.post(`/workspaces/${ws.id}/dashboards/${dash.id}/widgets`, { ...body, layout: undefined });
+        else await api.post(`/workspaces/${ws.id}/dashboards/${dash.id}/widgets`, body);
       }
       onSaved();
     } catch (e: any) {

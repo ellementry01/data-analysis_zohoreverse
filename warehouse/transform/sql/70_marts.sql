@@ -56,6 +56,7 @@ LANGUAGE sql IMMUTABLE AS $$
         WHEN location_type = 'PARTNER_CONSIGNMENT' AND (operated_by IN ('INSTAMART', 'BLINKIT', 'ZEPTO') OR location_code = 'CONSIGN_ZEPTO')
             THEN 'Quick commerce'
         WHEN location_type = 'PARTNER_CONSIGNMENT' AND operated_by = 'FRANCHISE' THEN 'Franchise stores'
+        WHEN location_type = 'FRANCHISE_STORE' THEN 'Franchise stores'   -- review C (2 Dec 2026): none hold stock today
         WHEN location_type = 'PARTNER_CONSIGNMENT' AND operated_by = 'SIS' THEN 'Shoppers Stop (shop-in-shop)'
         ELSE 'Other' END)::VARCHAR(40)
 $$;
@@ -192,7 +193,27 @@ FROM amz a FULL JOIN erp e ON e.location_code = a.location_code;
 -- Transfers sent but not yet received (OUT line with no IN line for the same document and SKU).
 -- 2.4: shipments to Amazon FBA are received by Amazon, which never posts an ERP inward entry (G-007). They are split
 -- out (destination_group) so "not received" at own locations stands out as the real exception.
+-- 2 Dec 2026 review: a partly received transfer used to drop out completely (any inward line counted as full receipt;
+-- 185 document x product lines, 391 units on 2 Dec). Now per document and product: units = sent - received, shown while
+-- above 0; transfer_value is scaled to the units still missing. units_sent / units_received added at the end.
+-- (Every document x product has one date, origin and destination: checked 2 Dec 2026.)
 CREATE OR REPLACE VIEW mart.v_transfer_in_transit AS
+WITH sent AS (
+    SELECT document_number, product_key, document_date_key, from_location_key, to_location_key,
+           sum(quantity) AS quantity, sum(transfer_value) AS transfer_value
+    FROM core.fact_stock_transfer_line WHERE movement_direction = 'OUT'
+    GROUP BY document_number, product_key, document_date_key, from_location_key, to_location_key),
+received AS (
+    SELECT linked_outward_document AS document_number, product_key, sum(quantity) AS quantity
+    FROM core.fact_stock_transfer_line WHERE movement_direction = 'IN' AND linked_outward_document IS NOT NULL
+    GROUP BY linked_outward_document, product_key),
+o AS (
+    SELECT s.document_number, s.product_key, s.document_date_key, s.from_location_key, s.to_location_key,
+           (s.quantity - coalesce(r.quantity, 0))::NUMERIC(14, 3) AS quantity,          -- the view's column types are kept
+           (s.transfer_value * (s.quantity - coalesce(r.quantity, 0)) / nullif(s.quantity, 0))::NUMERIC(14, 2) AS transfer_value,
+           s.quantity AS units_sent, coalesce(r.quantity, 0) AS units_received
+    FROM sent s LEFT JOIN received r ON r.document_number = s.document_number AND r.product_key = s.product_key
+    WHERE s.quantity - coalesce(r.quantity, 0) > 0)
 SELECT o.document_number, d.calendar_date AS sent_date,
        (SELECT period_end FROM meta.transform_run WHERE status = 'SUCCEEDED' ORDER BY transform_run_id DESC LIMIT 1) - d.calendar_date AS days_in_transit,
        fl.location_name AS from_location, tl.location_name AS to_location, tl.location_type AS to_location_type,
@@ -201,15 +222,14 @@ SELECT o.document_number, d.calendar_date AS sent_date,
        CASE WHEN (SELECT period_end FROM meta.transform_run WHERE status = 'SUCCEEDED' ORDER BY transform_run_id DESC LIMIT 1)
                  - d.calendar_date <= 60 THEN 'In transit (60 days or less)' ELSE 'Not received after 60 days' END AS transit_status,
        CASE WHEN tl.location_type = 'AMAZON_FBA' THEN 'Amazon records the receipt, not the ERP (G-007): likely received, unconfirmed'
-            ELSE 'No inward entry in the ERP' END AS receipt_note
-FROM core.fact_stock_transfer_line o
+            WHEN o.units_received > 0 THEN 'Partly received in the ERP'
+            ELSE 'No inward entry in the ERP' END AS receipt_note,
+       o.units_sent, o.units_received
+FROM o
 JOIN core.dim_date d ON d.date_key = o.document_date_key
 JOIN core.dim_location fl ON fl.location_key = o.from_location_key
 JOIN core.dim_location tl ON tl.location_key = o.to_location_key
-JOIN core.dim_product p ON p.product_key = o.product_key
-WHERE o.movement_direction = 'OUT'
-  AND NOT EXISTS (SELECT 1 FROM core.fact_stock_transfer_line i WHERE i.movement_direction = 'IN'
-                  AND i.linked_outward_document = o.document_number AND i.product_key = o.product_key);
+JOIN core.dim_product p ON p.product_key = o.product_key;
 
 -- 2.4: due_status says when "overdue" is measured against an assumed export date (D-094) or cannot be judged.
 -- Open purchase orders, as of the PO export. document_type = the export's Document Remark; once BR-031 is
@@ -354,7 +374,8 @@ SELECT d.calendar_date, d.fiscal_year_label, d.fiscal_month, d.month_start_date,
        pt.partner_type, pt.is_related_party, pt.is_sale_or_return,
        count(DISTINCT s.bill_number) AS bills,
        count(DISTINCT s.order_key) FILTER (WHERE s.order_key <> -1) AS orders,
-       sum(s.quantity) FILTER (WHERE p.item_type = 'TRADING') AS units_sold,
+       -- promotion units (Rs 0-3, given away) are not sold, as in v_net_sales_daily (2 Dec 2026 review)
+       sum(s.quantity) FILTER (WHERE p.item_type = 'TRADING' AND NOT s.is_promotion) AS units_sold,
        sum(coalesce(s.net_sales_amount, 0)) AS invoiced_sales
 FROM core.fact_sales_line s
 JOIN core.dim_date d ON d.date_key = s.bill_date_key
@@ -527,7 +548,8 @@ sold AS (
            sum(s.quantity) FILTER (WHERE d.calendar_date > (SELECT period_end FROM period) - 365) AS units_sold_365d
     FROM core.fact_sales_line s JOIN core.dim_date d ON d.date_key = s.bill_date_key
     JOIN core.dim_partner pt ON pt.partner_key = s.partner_key
-    WHERE NOT pt.is_internal AND s.quantity > 0 GROUP BY s.product_key),
+    -- a product only given away (promotion, Rs 0-3) has not sold (2 Dec 2026 review)
+    WHERE NOT pt.is_internal AND s.quantity > 0 AND NOT s.is_promotion GROUP BY s.product_key),
 since AS (
     SELECT s.location_key, s.product_key, min(d.calendar_date) AS in_stock_since
     FROM core.fact_inventory_snapshot s JOIN core.dim_date d ON d.date_key = s.snapshot_date_key
@@ -582,12 +604,14 @@ m AS (SELECT g.location_key, g.month_start_date,
              coalesce(sum(mv.q) FILTER (WHERE mv.movement_code IN ('CONSIGNMENT_IN')), 0) AS sent_qty,
              coalesce(-sum(mv.q) FILTER (WHERE mv.movement_code IN ('CONSIGNMENT_RETURN_OUT')), 0) AS returned_qty,
              coalesce(-sum(mv.q) FILTER (WHERE mv.movement_code IN ('CONSIGNMENT_SELLOUT')), 0) AS sold_qty,
+             coalesce(sum(mv.q) FILTER (WHERE mv.movement_code IN ('SALE_RETURN')), 0) AS customer_returned_qty,
              coalesce(sum(mv.q), 0) AS net_qty, coalesce(sum(mv.v), 0) AS net_value_cost
       FROM grid g LEFT JOIN mv ON mv.location_key = g.location_key AND mv.month_start_date = g.month_start_date
       GROUP BY 1, 2)
 SELECT m.month_start_date, l.location_code, l.location_name, l.operated_by AS partner, m.sent_qty, m.returned_qty, m.sold_qty, m.net_qty,
        sum(m.net_qty) OVER w AS closing_qty, sum(m.net_value_cost) OVER w AS closing_value_cost,
-       coalesce(fl.min_opening_qty, 0) AS min_opening_qty, sum(m.net_qty) OVER w + coalesce(fl.min_opening_qty, 0) AS closing_qty_at_least
+       coalesce(fl.min_opening_qty, 0) AS min_opening_qty, sum(m.net_qty) OVER w + coalesce(fl.min_opening_qty, 0) AS closing_qty_at_least,
+       m.customer_returned_qty   -- B10 (2 Dec 2026): customers' returns to the partner (franchise stores); net = sent - returned - sold + this
 FROM m JOIN core.dim_location l ON l.location_key = m.location_key
 LEFT JOIN floor_ fl ON fl.location_key = m.location_key
 WINDOW w AS (PARTITION BY m.location_key ORDER BY m.month_start_date);
@@ -655,7 +679,7 @@ SELECT s.sku_code::VARCHAR(40), s.month_start_date,
        ((s.month_start_date + INTERVAL '1 month')::DATE - 1 <= (SELECT period_end FROM period)) AS is_complete_month,
        (SELECT period_end FROM period) AS data_through
 FROM mart.v_net_sales_daily s CROSS JOIN st
-WHERE s.item_type = 'TRADING' AND NOT (s.channel_code::TEXT = ANY (st.excluded))
+WHERE s.item_type = 'TRADING' AND NOT coalesce(s.channel_code::TEXT = ANY (st.excluded), FALSE)   -- B11: no setting row = nothing excluded (was: every product 'no sales')
   AND s.sku_code IS NOT NULL
 GROUP BY s.sku_code, s.month_start_date;
 

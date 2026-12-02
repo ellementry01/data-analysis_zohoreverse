@@ -90,8 +90,10 @@ def test_the_real_issue_log_parses_completely():
     codes = [r["code"] for r in rows]
     assert len(codes) == len(set(codes)) and not set(codes) & set(solved)
     by = {r["code"]: r for r in rows}
-    assert by["D-005"]["status"] == "parked" and by["D-071"]["status"] == "awaiting" and by["D-019"]["status"] == "open"
-    assert by["D-019"]["severity"] == "high" and by["D-127"]["severity"] == "low"
+    assert by["D-005"]["status"] == "parked" and by["D-019"]["status"] == "open"
+    assert "D-071" in solved                             # owner's answer of 2 Dec 2026 (was the last "awaiting" issue)
+    # every severity is read (D-127, the old "low" example, was solved on 1 Dec 2026; no fixed code is named any more)
+    assert by["D-019"]["severity"] == "high" and {r["severity"] for r in rows} >= {"high", "medium", "low"}
     assert {"D-004", "D-118"} <= set(solved)             # closed by the warehouse review of 12 Nov 2026
     assert by["D-112"]["affects"]["metrics"] == ["rto_rate"] and "fulfilment" in by["D-112"]["affects"]["dashboards"]
     # every mapping names only metrics and dashboards that exist in workspace 34 (as built by the dashboard script)

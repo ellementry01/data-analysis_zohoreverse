@@ -93,13 +93,24 @@ export const api = {
       }
     }
   },
-  async download(path: string, body: unknown, filename: string) {
+  /** Saves a CSV / Excel download. Returns the row cap when the server cut the rows (X-Truncated), else null. */
+  async download(path: string, body: unknown, filename: string): Promise<{ rowLimit: number } | null> {
     const res = await fetch(`/api${path}`, {
       method: body === undefined ? "GET" : "POST",
       headers: { "X-User-Email": currentUser(), "Content-Type": "application/json" },
       body: body === undefined ? undefined : JSON.stringify(body),
     });
-    if (!res.ok) throw new ApiError(res.status, (await res.text()) || "Download failed");
+    // a session that ended (idle sign-out) goes to sign-in, as every other API call does
+    if (res.status === 401) toSignIn();
+    if (!res.ok) {
+      const text = await res.text();
+      let msg = text;
+      try {
+        const d = JSON.parse(text);
+        if (typeof d?.detail === "string") msg = d.detail;
+      } catch { /* not JSON */ }
+      throw new ApiError(res.status, msg || `Download failed (HTTP ${res.status})`);
+    }
     const blob = await res.blob();
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
@@ -107,8 +118,14 @@ export const api = {
     a.download = filename;
     a.click();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
+    return res.headers.get("X-Truncated") === "true" ? { rowLimit: Number(res.headers.get("X-Row-Limit")) || 0 } : null;
   },
 };
+
+/** The message shown when a download was cut at the server's row cap (2 Dec 2026 review: never silent). */
+export function truncatedNote(cut: { rowLimit: number } | null): string | null {
+  return cut ? `Only the first ${cut.rowLimit.toLocaleString("en-IN")} rows were downloaded (the download limit).` : null;
+}
 
 // ---------------------------------------------------------------------------------------------- types
 export type DataType = "text" | "integer" | "decimal" | "date" | "datetime" | "boolean";

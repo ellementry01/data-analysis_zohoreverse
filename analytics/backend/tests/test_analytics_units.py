@@ -207,7 +207,8 @@ def test_preset_boundaries(today, preset, lo, hi):
 @pytest.mark.parametrize("spec,lo,hi", [
     ({"last": 3, "unit": "months"}, date(2026, 7, 1), date(2026, 10, 1)),
     ({"last": 14, "unit": "months"}, date(2025, 8, 1), date(2026, 10, 1)),
-    ({"last": 10, "unit": "days"}, date(2026, 10, 7), date(2026, 10, 18)),
+    ({"last": 10, "unit": "days"}, date(2026, 10, 8), date(2026, 10, 18)),   # 10 days ending today (2 Dec 2026 review)
+    ({"last": 7, "unit": "days"}, date(2026, 10, 11), date(2026, 10, 18)),   # same as the last_7_days preset
     ({"last": 2, "unit": "weeks"}, date(2026, 9, 28), date(2026, 10, 12)),
     ({"last": 2, "unit": "quarters"}, date(2026, 4, 1), date(2026, 10, 1)),
     ({"last": 1, "unit": "years"}, date(2025, 1, 1), date(2026, 1, 1)),

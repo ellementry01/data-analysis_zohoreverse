@@ -30,7 +30,14 @@ def raw_table(slug: str) -> str:
     return f"_raw_{slug}"[:63]
 
 
+def lock_schema(conn: Connection, schema: str) -> None:
+    """Queue behind any other load/sync of this workspace schema until this transaction ends. 2 Dec 2026 review: two
+    syncs running GRANT ... ON ALL TABLES / CREATE OR REPLACE VIEW at once failed with "tuple concurrently updated"."""
+    conn.execute(text("SELECT pg_advisory_xact_lock(hashtext(:s))"), {"s": schema})
+
+
 def ensure_schema(conn: Connection, schema: str) -> None:
+    lock_schema(conn, schema)
     conn.execute(text(f"CREATE SCHEMA IF NOT EXISTS {q(schema)}"))
     grant_reader(conn, schema)
 

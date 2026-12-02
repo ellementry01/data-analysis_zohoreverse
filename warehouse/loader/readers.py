@@ -129,3 +129,12 @@ def read_workbook(path: Path) -> dict[str, list[list[str | None]]]:
 
 def is_empty_row(row) -> bool:
     return all(v is None or (isinstance(v, str) and v.strip() == "") for v in row)
+
+
+def glob_nocase(folder: Path, pattern: str) -> list[Path]:
+    """folder.glob(pattern), sorted, with the name matched regardless of case as Windows does.
+    2 Dec 2026 review: on Linux Path.glob is case-sensitive and would silently skip e.g. REPORT.TSV or FILE.XLSX."""
+    import fnmatch
+    if not folder.is_dir():
+        return []
+    return sorted(p for p in folder.iterdir() if fnmatch.fnmatchcase(p.name.lower(), pattern.lower()))

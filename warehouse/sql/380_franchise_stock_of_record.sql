@@ -3,8 +3,8 @@
 --  * Owner, 2 Dec 2026 (issue D-080): the stock of each franchise partner is the store's own stock count in the franchise
 --    stores' Expand (server10; FRANCHISE_INVENTORY_SNAPSHOT, downloaded daily since 2.29), not the balance rebuilt from
 --    our movements (which has no opening stock). New system of record FRANCHISE_ERP; the seeds give it to every franchise
---    consignment location (CONSIGN_FR_*). mart.v_stock_position_latest / _daily then take these locations from the
---    newest franchise snapshot instead of the ledger. The ledger and mart.v_franchise_stock_check stay as they are, to
+--    consignment location (CONSIGN_FR_*). mart.v_stock_position_latest then takes these locations from the newest
+--    franchise snapshot instead of the ledger; mart.v_stock_position_daily leaves them out (one snapshot day so far). The ledger and mart.v_franchise_stock_check stay as they are, to
 --    show the difference.
 --  * Seeds: FR006 SCW and FR011 RK Puram are closed RLS franchise stores (owner, 2 Dec 2026), each with its own location.
 -- =============================================================================

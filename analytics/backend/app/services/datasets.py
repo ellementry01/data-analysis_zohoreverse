@@ -186,6 +186,7 @@ def import_upload(db: Session, ws: m.Workspace, req: dict) -> tuple[m.Dataset, d
         if load_mode == "replace":
             wh.rebuild_query_tables(db, conn, ws.schema_name, ws.id)
         wh.refresh_stats(conn, ws.schema_name, ds)
+        recheck_lookups(db, conn, ws, ds)
     ds.default_date_column = ds.default_date_column or _detect_default_date(ds)
     ds.last_refreshed_at = datetime.now(timezone.utc)
     ds.quality = compute_quality(ws, ds)
@@ -240,11 +241,31 @@ def import_dataframe(db: Session, ws: m.Workspace, name: str, df: pd.DataFrame, 
         if mode == "replace":
             wh.rebuild_query_tables(db, conn, ws.schema_name, ws.id)
         wh.refresh_stats(conn, ws.schema_name, ds)
+        recheck_lookups(db, conn, ws, ds)
     ds.default_date_column = ds.default_date_column or _detect_default_date(ds)
     ds.last_refreshed_at = datetime.now(timezone.utc)
     ds.quality = compute_quality(ws, ds)
     db.commit()
     return ds
+
+
+NON_UNIQUE = "many_to_many"   # Relationship.cardinality when the lookup column has duplicates
+
+
+def recheck_lookups(db: Session, conn, ws: m.Workspace, ds: m.Dataset) -> None:
+    """After a load: is each relationship's lookup column in this dataset still unique? 2 Dec 2026 review: uniqueness
+    was checked only when the relationship was made; duplicates arriving later double-counted silently. The flag is
+    kept in Relationship.cardinality, and the query engine warns when a query joins through a non-unique lookup."""
+    for r in db.query(m.Relationship).filter_by(workspace_id=ws.id, to_dataset_id=ds.id).all():
+        sp = conn.begin_nested()
+        try:
+            n, nd = conn.execute(text(f"SELECT count({q(r.to_column)}), count(DISTINCT {q(r.to_column)}) "
+                                      f"FROM {q(ws.schema_name)}.{q(ds.slug)}")).one()
+            sp.commit()
+        except Exception:  # the column was removed: the query engine reports that on its own
+            sp.rollback()
+            continue
+        r.cardinality = "many_to_one" if n == nd else NON_UNIQUE
 
 
 def _pd_type(s: pd.Series, inferred: str) -> str:
@@ -307,6 +328,7 @@ def _set_derived(db: Session, ws: m.Workspace, ds: m.Dataset, col: m.DatasetColu
     col.expression = f"CAST(({expr}) AS {PG_TYPES[data_type]})"
     col.data_type = data_type
     with get_engine().begin() as conn:
+        wh.lock_schema(conn, ws.schema_name)   # one schema change at a time (2 Dec 2026 review)
         sp = conn.begin_nested()
         try:
             wh.rebuild_view(db, conn, ws.schema_name, ds)
@@ -325,6 +347,7 @@ def delete_column(db: Session, ws: m.Workspace, ds: m.Dataset, name: str) -> Non
     if col.is_derived:
         ds.columns.remove(col)
         with get_engine().begin() as conn:
+            wh.lock_schema(conn, ws.schema_name)   # one schema change at a time (2 Dec 2026 review)
             wh.rebuild_view(db, conn, ws.schema_name, ds)
         db.commit()
     else:
@@ -337,6 +360,7 @@ def apply_transform_step(db: Session, ws: m.Workspace, ds: m.Dataset, kind: str,
     if ds.kind == "query_table":
         raise DatasetError("Transforms apply to imported datasets; edit the SQL of a query table instead")
     with get_engine().begin() as conn:
+        wh.lock_schema(conn, ws.schema_name)   # one schema change at a time (2 Dec 2026 review)
         try:
             msg = apply_transform(conn, ws.schema_name, ds, kind, params)
         except (TransformError, KeyError) as e:
@@ -345,6 +369,7 @@ def apply_transform_step(db: Session, ws: m.Workspace, ds: m.Dataset, kind: str,
             raise DatasetError(f"Step failed: {str(getattr(e, 'orig', e)).splitlines()[0]}") from e
         wh.rebuild_view(db, conn, ws.schema_name, ds)
         wh.refresh_stats(conn, ws.schema_name, ds)
+        recheck_lookups(db, conn, ws, ds)
     ds.transforms.append(m.Transform(kind=kind, params=params, position=len(ds.transforms), last_result=msg))
     ds.quality = compute_quality(ws, ds)
     db.commit()
@@ -354,7 +379,12 @@ def apply_transform_step(db: Session, ws: m.Workspace, ds: m.Dataset, kind: str,
 # ----------------------------------------------------------------------------------------------- query tables
 
 def save_query_table(db: Session, ws: m.Workspace, name: str, sql: str, dataset: m.Dataset | None = None) -> m.Dataset:
-    allowed = {d.slug for d in db.query(m.Dataset).filter_by(workspace_id=ws.id) if not dataset or d.id != dataset.id}
+    from .permissions import hidden_dataset_ids
+
+    # only the datasets the person saving may read themselves (access rules apply here too: 2 Dec 2026 review, B1)
+    hidden = hidden_dataset_ids(db, ws)
+    allowed = {d.slug for d in db.query(m.Dataset).filter_by(workspace_id=ws.id)
+               if (not dataset or d.id != dataset.id) and d.id not in hidden}
     try:
         clean = validate_select(sql, ws.schema_name, allowed)
     except UnsafeSQLError as e:
@@ -397,10 +427,12 @@ def save_query_table(db: Session, ws: m.Workspace, name: str, sql: str, dataset:
         ds.columns.append(m.DatasetColumn(name=n, display_name=humanize(n), data_type=oid_types.get(n, "text"), position=i))
     db.flush()
     with engine.begin() as conn:
+        wh.lock_schema(conn, ws.schema_name)   # one schema change at a time (2 Dec 2026 review)
         conn.execute(text(f"DROP VIEW IF EXISTS {q(ws.schema_name)}.{q(ds.slug)} CASCADE"))
         wh.rebuild_view(db, conn, ws.schema_name, ds)
         wh.rebuild_query_tables(db, conn, ws.schema_name, ws.id)
         wh.refresh_stats(conn, ws.schema_name, ds)
+        recheck_lookups(db, conn, ws, ds)
     ds.default_date_column = _detect_default_date(ds)
     ds.last_refreshed_at = datetime.now(timezone.utc)
     db.commit()
@@ -421,6 +453,7 @@ def delete_dataset(db: Session, ws: m.Workspace, ds: m.Dataset) -> list[str]:
     if dependants:
         raise DatasetError(f"Used by query table(s): {', '.join(dependants)}. Delete them first.")
     with get_engine().begin() as conn:
+        wh.lock_schema(conn, ws.schema_name)   # one schema change at a time (2 Dec 2026 review)
         conn.execute(text(f"DROP VIEW IF EXISTS {q(ws.schema_name)}.{q(ds.slug)} CASCADE"))
         conn.execute(text(f"DROP TABLE IF EXISTS {q(ws.schema_name)}.{q(wh.raw_table(ds.slug))} CASCADE"))
     db.query(m.Relationship).filter((m.Relationship.from_dataset_id == ds.id) | (m.Relationship.to_dataset_id == ds.id)).delete()

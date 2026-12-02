@@ -44,6 +44,10 @@ class Settings(BaseSettings):
     # Query guard rails
     query_timeout_ms: int = 15000
     query_row_limit: int = 5000
+    # Dataset export (CSV / Excel): the whole table up to this many rows, then cut and reported (X-Truncated header).
+    # Larger than query_row_limit because an export is meant to be the full table: today's largest is about 135k rows,
+    # and Excel holds at most 1,048,576 rows on a sheet.
+    export_row_limit: int = 500_000
     ai_query_timeout_ms: int = 10000
 
     # Optional OpenAI-compatible LLM (OpenAI, Azure OpenAI, Ollama, LM Studio, vLLM, OpenRouter, ...)
@@ -107,6 +111,8 @@ class Settings(BaseSettings):
     default_user: str = "owner@local"
     # Pin "today" (YYYY-MM-DD) for reproducible relative date ranges in tests/demos; empty = real date.
     today_override: str | None = None
+    # The business day is India's (2 Dec 2026 review: on a UTC server date.today() rolled over at 05:30 IST).
+    app_timezone: str = "Asia/Kolkata"
     cors_origins: str = "http://localhost:5173,http://127.0.0.1:5173"
     enable_scheduler: bool = True
     # The background job queue (services/jobs.py) runs inside the app's scheduler unless this is false (for example
@@ -120,7 +126,15 @@ def get_settings() -> Settings:
 
 
 def today():
-    from datetime import date
+    """The business day in APP_TIMEZONE (IST), not the machine's local date (2 Dec 2026 review)."""
+    from datetime import date, datetime, timedelta, timezone
+    from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
     s = get_settings()
-    return date.fromisoformat(s.today_override) if s.today_override else date.today()
+    if s.today_override:
+        return date.fromisoformat(s.today_override)
+    try:
+        tz = ZoneInfo(s.app_timezone or "Asia/Kolkata")
+    except (ZoneInfoNotFoundError, ValueError):   # no tz database: IST has no daylight saving, a fixed offset is exact
+        tz = timezone(timedelta(hours=5, minutes=30))
+    return datetime.now(tz).date()

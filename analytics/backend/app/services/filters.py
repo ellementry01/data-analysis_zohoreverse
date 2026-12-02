@@ -121,8 +121,8 @@ def resolve_date_range(v, today: date | None = None) -> tuple[date, date]:
         return lo, hi
     if "last" in v:
         n, unit = int(v["last"]), v.get("unit", "months")
-        if unit.startswith("day"):
-            return today - timedelta(days=n), today + timedelta(days=1)
+        if unit.startswith("day"):   # N days ending today, like last_7_days (2 Dec 2026 review: was N+1 days)
+            return today - timedelta(days=n - 1), today + timedelta(days=1)
         if unit.startswith("week"):
             start = today - timedelta(days=today.weekday())
             return start - timedelta(weeks=n), start

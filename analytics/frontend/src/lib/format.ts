@@ -11,9 +11,11 @@ export function fmtNumber(v: any, format?: string, compact = true): string {
   if (Number.isNaN(n)) return String(v);
   if (format === "percent") return `${(n * 100).toFixed(Math.abs(n) < 0.1 ? 2 : 1)}%`;
   const a = Math.abs(n);
+  // the unit is chosen after rounding to 2 decimals (2 Dec 2026 review): 99,99,800 is "1.00 Cr", not "100.00 L"
+  const cr = Math.round(n / 1e5) / 100, lakh = Math.round(n / 1e3) / 100;
   let s: string;
-  if (compact && a >= 1e7) s = `${(n / 1e7).toFixed(2)} Cr`;
-  else if (compact && a >= 1e5) s = `${(n / 1e5).toFixed(2)} L`;
+  if (compact && Math.abs(cr) >= 1) s = `${cr.toFixed(2)} Cr`;
+  else if (compact && Math.abs(lakh) >= 1) s = `${lakh.toFixed(2)} L`;
   else if (a >= 100 || Number.isInteger(n)) s = n.toLocaleString("en-IN", { maximumFractionDigits: 0 });
   else s = n.toLocaleString("en-IN", { maximumFractionDigits: 2 });
   return format === "currency" ? `₹${s}` : s;
