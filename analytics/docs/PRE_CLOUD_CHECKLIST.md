@@ -1,0 +1,181 @@
+# Before moving to the cloud: checklist
+
+Written 2 Dec 2026, from a survey of the folder and both repositories (main repo and `expand-data-sync`).
+The target is the owner's Ubuntu 24.04 server (4 cores, 20 GB RAM, 100 GB disk).
+Tick each item off as it is done.
+
+**Rules for every phase:**
+- Nothing is deleted without the owner's yes, item by item.
+- Before anything is deleted, it is moved to a dated holding folder outside the project, so it can be undone.
+- Warehouse changes follow the usual order: backup, trial, live, reconcile.
+
+## Phase 0: finish what is in flight
+- [ ] Live schema 2.30 rebuild finished: SUCCEEDED, totals reconciled, before/after shown.
+- [ ] Confirm the DEPL Lucknow / Delhi / Mumbai seed change on the trial copy. It went to live without a trial.
+- [ ] Re-sync the app datasets and add the warehouse stock metric (`configure_warehouse_workspace.py`).
+- [ ] Edit the 13 stock widgets in place (`stock_warehouse_only.py`, dry run first).
+- [ ] Run the widget check: 0 problems.
+- [ ] Issue log: mark D-080 and D-071 solved, and add a note on D-006.
+- [ ] Commit the uncommitted work in both repos, on the owner's yes:
+  - main repo: 12 files changed, 4 new;
+  - `expand-data-sync`: emailed-code sign-in, 3 files changed, 5 new.
+- [ ] Read the 3 Dec 07:07 run log. It is the first automatic sign-in by emailed code.
+
+## Phase 1: folder clean-up (about 9.8 GB today)
+| What | Size | Found | Proposed |
+|---|---|---|---|
+| `.ua/` | 1.4 GB | A code-analysis tool's output from 12 Nov. Untracked, and nothing in the code uses it. | Owner to confirm what it is, then remove. |
+| `backups/` | 5.3 GB, 75 files | Every dump since 21 Oct, one unfinished `.dump.partial`, and **4 copies of the app's `.env`**, which contain secrets. | Retention rule: keep the latest 3 plus one per month. Delete the `.partial`. Move the `.env` copies out of backups. |
+| `analytics/.env.bak` | small | An old copy of the secrets file. | Remove after checking `.env` is complete. |
+| `exports/` | 2.7 GB | Customer data, the source files. | Keep. Decide what the server needs (see Phase 5). |
+| `archive/` | 12 MB | Superseded old project. | Keep on the laptop only; it does not go to the server. |
+| `warehouse/docs/` | ~6 MB | 4 dated copies of the issue-log Excel, a draft mapping sheet, and PDFs with "(1)" in their names. | Keep the latest of each and move the rest to `archive/`. |
+| `analytics/sample_data/` | 13 MB | Made-up demo data and its generator. | Keep only if the tests use it. Check first. |
+| `expand-data-sync/logs`, `artifacts/failed.png` | <1 MB | Run logs, and a screenshot of a failed screen that may show customer data. | Set a log retention rule. Delete old failure screenshots. |
+| Old git branches | — | Main repo: 23 branches, all merged. `expand-data-sync`: 9, all merged. | Delete the merged branches. History stays in `main`. |
+| `__pycache__`, `.pytest_cache`, `frontend/dist`, `node_modules`, `.venv` | ~700 MB | Can be rebuilt. | Never copied to the server; rebuilt there. |
+
+### Phase 1 detailed list (2 Dec, 14:40)
+Each line waits for the owner's yes. Every delete goes first to a dated holding folder outside OneDrive, kept for 30 days.
+
+| # | Item | Count / size | Proposal | Frees |
+|---|---|---|---|---|
+| C1 | Copies of the secrets file in `backups/` (`analytics.env*`, `ellementry_source_code.env.bak-2026-10-21`) and `analytics/.env.bak` | 6 small files | **Delete.** The current `.env` works: the app started with it today. The project folder syncs to OneDrive, so these copies are also in the cloud. | – |
+| C2 | Unfinished backup `ellementry_dw_2026-11-02_1731.dump.partial` | 1 / 62 MB | Delete. It cannot be restored. | 0.06 GB |
+| C3 | Warehouse backups `ellementry_dw_*.dump` | 46 / 4.40 GB | **Keep 5:**<br>• `2026-12-02_1434` (latest)<br>• `2026-12-02_1345` (before 2.30)<br>• `2026-12-01_2055`<br>• `2026-11-30_1953` (November)<br>• `2026-10-30_1226` (October)<br>Delete the other 41. | ~3.7 GB |
+| C4 | Daily-job backups `ellementry_dw_auto_*` | 10 / 1.29 GB | Keep as they are. `run_daily.ps1` already keeps only the newest 10. | – |
+| C5 | App database backups `ellementry_analytics_*` | 13 / 0.16 GB | Keep the newest 3 (17 Nov, and the two from 26 Nov). Delete the 10 taken before each phase (4–10 Nov). | 0.12 GB |
+| C6 | `backups/git_before_combine_2026-10-26`, `backups/rename_from_lumen_2026-10-26` | 16 MB | Delete. They are one-time copies from the October repository merge and rename, and git now holds that history. | 0.02 GB |
+| C7 | Merged git branches: 23 in the main repo, 9 in `expand-data-sync` | – | Delete. `git branch --no-merged main` lists none, so nothing is lost. | – |
+| C8 | `warehouse/docs`: older issue-log Excel copies, PDFs named "(1)" | ~3 MB | **Keep.** They are small, and the docs and the review-workbook script refer to them. | – |
+| C9 | `.ua/` | 1.4 GB | **Keep** (owner, 2 Dec). It does not go to the server. | – |
+| C10 | `expand-data-sync/logs` | 18 files, <1 MB | Keep. On the server, keep 30 days of logs. | – |
+
+**Total freed with C1–C7: about 3.9 GB of the 9.8 GB.**
+
+**DONE 2 Dec ~14:50 (owner: "go ahead"):**
+- C1–C6 were moved to `C:\Users\rajat\ellementry_holding_2026-12-02\`, outside OneDrive, one subfolder per item. Delete that folder after 2 Jan 2027 if nothing was missed.
+- `backups/` went from 5.3 GB to 2.0 GB.
+- C7 deleted 22 branches in the main repo and 8 in `expand-data-sync`. Each branch name and commit is listed in `C7_branches_*.txt` in the holding folder.
+- The four branches that also exist on GitHub were deleted only locally. The GitHub copies are untouched.
+- OneDrive's own recycle bin may still hold the moved secrets-file copies for up to 30 days. Empty it to remove them from the cloud.
+
+## Phase 2: dead code
+
+### Scan result (2 Dec, ~14:55)
+The scan read and searched the code only, with no tools installed. **There is very little dead code.**
+- Every Python module nobody imports is an entry point that the docs describe.
+- Every frontend file is used.
+- There are no `console.log` or debugger leftovers, and no blocks of commented-out code.
+
+| # | Item | Finding (checked) | Proposal |
+|---|---|---|---|
+| D1 | `backend/app/services/expressions.py:92` `referenced_columns()` | Nothing calls it. | Remove. |
+| D2 | `backend/app/services/ingest.py:246` `coerce_preview()` | Nothing calls it. | Remove. |
+| D3 | `expand-data-sync/sync/dates.py:53,57` `ddmmyyyy` / `mmddyyyy` | Only tests use them. | Owner decides: remove them with their tests, or keep them. |
+| D4 | `analytics/scripts/stock_warehouse_only.py` | A one-off; it has now been run on live. | Move to `archive/` after the commit. |
+| D5 | `analytics/scripts/import_issue_log.py` | A one-off import, done 7 Nov. | Keep. The docs and the data-issues code point to it. |
+| D6 | **Daily job never runs `dw.py agents run all`** | `07-operations.md:118` says to run it after every rebuild, but `run_daily.ps1` doesn't, so the stock and operations alerts go stale. | **A bug: add it to the daily job.** It goes into Phase 5 on the server, or into the laptop's daily job now. |
+| D7 | `warehouse/dw.py:28` Windows default `PG_BIN` | `psql`, `backup`, `transform` and `reconcile` fail on Linux. | Fall back to `PATH` when that folder is missing (Phase 5). |
+| D8 | `run_daily.ps1:189` fixed database address | It points at the laptop's database. | Make it a setting (Phase 5). |
+| D9 | `analytics/sample_data/*.csv/xlsx` | Only `generate.py` is in git, and the Dockerfile rebuilds the data files. | Don't copy them to the server. |
+
+Kept on purpose: `update_dashboard_widgets.py` (the only way to edit the Stock and Fulfilment dashboards in place), `load_test.py` (useful for sizing the server), `check_reorder_engine.py`, `warehouse/agents/`, `demo.py` (the tests use it), and `try.ps1` (a manual tool).
+
+### Earlier plan
+- [ ] Run dead-code finders, report only, no automatic deletes:
+  - `vulture` on `analytics/backend`, `warehouse` and `expand-data-sync/sync`;
+  - `knip` on `analytics/frontend`.
+- [ ] Review the candidates found so far:
+  - [ ] `analytics/scripts/build_executive_dashboards.py`: running it would rebuild the live dashboards, so it must not be run. Retire it, or lock it to new workspaces only.
+  - [ ] `analytics/scripts/update_dashboard_widgets.py`: older than `stock_warehouse_only.py`. Is it still needed?
+  - [ ] `analytics/scripts/load_test.py`: mentioned only in the docs.
+  - [ ] `warehouse/agents/`: check whether anything still calls it.
+  - [ ] Unused API routes and frontend pages, from the finder output.
+- [ ] Run `/simplify` on the parts kept, then the tests for each part changed.
+
+## Phase 3: bugs and tests
+**Known bugs to fix:**
+- [ ] `run_daily.ps1`: the status line names only the last problem.
+- [ ] Fix any bugs the Phase 2 finders or the `/code-review` runs below turn up.
+
+**Code review:**
+- [ ] Run `/code-review high` on each repo: the warehouse, the app backend and frontend, and `expand-data-sync`.
+- [ ] Fix the confirmed findings, each with a test.
+
+**One full test run of everything** (not mid-round), all on the trial copy:
+
+| Suite | Expected |
+|---|---|
+| warehouse | about 2.5 h |
+| app backend | 658+ passed |
+| frontend | `typecheck` and `build` pass |
+| sync | 43 passed |
+
+**Dependency check:**
+- [ ] `pip-audit` on the 3 Python environments, and `npm audit` on the frontend.
+- [ ] Pin the exact versions that will be installed on the server.
+
+## Phase 4: security
+- [ ] Run the `/security-review` skill on all three code areas.
+- [ ] Scan both repos' full git history for any secret ever committed (`gitleaks`). If one is found, change that key, not just delete the file.
+- [ ] Make a list of every secret: name, where it is kept today, and who can change it.
+  - The list covers: Anthropic key, database passwords, Expand, Amazon SP-API, Gmail OAuth, and the portals.
+  - It becomes the input for Vault.
+- [ ] Check the database roles against `warehouse/docs/RELEASE_CHECKLIST.md`: the app reads `mart` only, and nothing reads `raw`.
+- [ ] Turn on app sign-in. The dashboards must not be reachable without it once they are on a public address.
+- [ ] Confirm the Gmail OAuth consent screen is set to **Internal**.
+- [ ] Decide which customer data goes to the server (see Phase 5).
+
+## Phase 5: make it run on Linux
+| Piece | Today (Windows) | On the server |
+|---|---|---|
+| Saved keys and sign-ins | Windows encryption (DPAPI `.xml` files) in `local/*.ps1` | Vault, or encrypted env files readable only by the service user |
+| Daily job | Task Scheduler, `run_daily.ps1` | A systemd timer and a shell or Python entry point |
+| Expand / Blinkit / Instamart downloads | Playwright on the laptop, with a screen available | Playwright headless. Saved browser profiles start fresh, and a new IP may prompt new-device checks or a captcha, which need the owner at least once. |
+| `warehouse/dw.py` | Default path `C:\Program Files\PostgreSQL\18\bin` | Set `PG_BIN`, or find the tools on `PATH` |
+| `analytics/scripts/setup.ps1`, `start.ps1`, `start.bat` | Windows only | Docker Compose (decided 2 Dec, see below) |
+
+**Docker plan** (owner, 2 Dec: Docker does not work on the laptop, so it runs on the server only):
+- The **app** and **its own database** go in Docker, using the existing `Dockerfile` and `docker-compose.yml`.
+- The **warehouse** runs on PostgreSQL installed directly on the server.
+- The **daily download** runs directly on the server, with no Docker at first.
+- The Docker setup has not been built since the laptop move on 17 Nov, and the app has changed a lot since then. The server trial must test it first:
+  - build the image;
+  - restore the app database (`ellementry_analytics_*.dump`) into the Docker volume;
+  - run the backend tests inside the container;
+  - open every dashboard and run the widget check.
+| Timezone | IST on the laptop | Set the server to Asia/Kolkata; the 07:07 run depends on it |
+| Exports folder | `exports/` on OneDrive | A data folder on the server, plus a rule for how long raw files are kept (~65 MB a day) |
+
+## Phase 6: backups and space
+- [ ] Copy one backup off the server every night, to the laptop or other storage. A backup kept only on the server is not a backup.
+- [ ] Test a restore into a new database and compare totals.
+- [ ] Plan the space on the 100 GB disk:
+  - today: databases about 7.7 GB, exports 2.7 GB;
+  - growth: about 2 GB a month;
+  - add a disk-space alert.
+
+## Phase 7: documents
+- [ ] Bring the warehouse README and context 08 up to 2.30.
+- [ ] Write a server runbook: how to start and stop, where the logs are, how to restore, and how to sign the portals back in.
+- [ ] Update context 07 (operations) for the server.
+
+## Decisions needed from the owner
+1. ~~`.ua/` (1.4 GB): what is it? Can it go?~~ Owner, 2 Dec: **keep it for now.** It stays on the laptop and does not go to the server.
+2. The backup retention rule. Proposed: the latest 3 plus one per month.
+3. Do raw customer exports go to the server, or only the loaded warehouse?
+4. Vault now, or encrypted env files first and Vault later?
+5. Who signs the portals in once from the server, if they ask for new-device checks?
+6. Can I create the SSH key, and make the server security changes? Where is the server located?
+
+## Suggested order and rough effort
+| Phase | Effort | Notes |
+|---|---|---|
+| 0 | today | |
+| 1 | half a day | Needs the owner's yes on each item. |
+| 2 + 3 | 2–3 days | Includes the 2.5 h full warehouse test run. |
+| 4 | 1 day | |
+| 5 | 2–3 days | Can begin on the server while Phases 2–4 finish on the laptop. |
+| 6 + 7 | 1 day | |
+| Side-by-side run | 3–5 days | Laptop and server run in parallel before the switch. |

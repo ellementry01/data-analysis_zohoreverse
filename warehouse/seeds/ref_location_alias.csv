@@ -11,8 +11,8 @@ ERP_INVENTORY_SNAPSHOT,location column header,27 Mumbai - Infiniti Malad,STORE_M
 ERP_INVENTORY_SNAPSHOT,location column header,27 Mumbai - SIB Bandra,STORE_MUM_SIB_BANDRA,false,Exact ERP location name,
 ERP_INVENTORY_SNAPSHOT,location column header,30 Goa - Anjuna,STORE_GOA_ANJUNA,false,Exact ERP location name,
 ERP_INVENTORY_SNAPSHOT,location column header,24 CG Road - Ahmd,STORE_AMD_CGROAD,false,Exact ERP location name,
-ERP_INVENTORY_SNAPSHOT,location column header,07 DEPL Delhi,DEPL_DELHI,false,Exact ERP location name,
 ERP_INVENTORY_SNAPSHOT,location column header,09 DEPL - Lucknow,DEPL_LUCKNOW,false,Exact ERP location name,
+ERP_INVENTORY_SNAPSHOT,location column header,07 DEPL Delhi,DEPL_DELHI,false,Exact ERP location name,
 ERP_INVENTORY_SNAPSHOT,location column header,27 DEPL Mumbai - PPOB,DEPL_MUMBAI_PPOB,false,Exact ERP location name,
 ERP_INVENTORY_SNAPSHOT,location column header,08 Essential - DFAL,DFAL,false,Exact ERP location name,
 ERP_INVENTORY_SNAPSHOT,location column header,Head Office,HEAD_OFFICE,false,Exact ERP location name,BR-016
@@ -244,6 +244,12 @@ FRANCHISE_INVENTORY_SNAPSHOT,location column header,FR007 - Glimpses Franchise,C
 FRANCHISE_RETAIL_SALES,CHANNELNAME,FR014 - Glimpsess - WH,CONSIGN_FR_GLIMPSESS,false,Store status sheet 2026-11-02 address: Glimpsess (same name; its warehouse),BR-035
 FRANCHISE_RETAIL_RETURN,CHANNELNAME,FR014 - Glimpsess - WH,CONSIGN_FR_GLIMPSESS,false,Store status sheet 2026-11-02 address: Glimpsess (same name; its warehouse),BR-035
 FRANCHISE_INVENTORY_SNAPSHOT,location column header,FR014 - Glimpsess - WH,CONSIGN_FR_GLIMPSESS,false,Store status sheet 2026-11-02 address: Glimpsess (same name; its warehouse),BR-035
+FRANCHISE_RETAIL_SALES,CHANNELNAME,FR006 - SCW Franchise,CONSIGN_FR_RLS_SCW,true,"Owner 2026-12-02: RLS franchise store, closed",BR-035
+FRANCHISE_RETAIL_RETURN,CHANNELNAME,FR006 - SCW Franchise,CONSIGN_FR_RLS_SCW,true,"Owner 2026-12-02: RLS franchise store, closed",BR-035
+FRANCHISE_INVENTORY_SNAPSHOT,location column header,FR006 - SCW Franchise,CONSIGN_FR_RLS_SCW,true,"Owner 2026-12-02: RLS franchise store, closed",BR-035
+FRANCHISE_RETAIL_SALES,CHANNELNAME,FR011 - RK Puram Franchise,CONSIGN_FR_RLS_RKPURAM,true,"Owner 2026-12-02: RLS franchise store, closed",BR-035
+FRANCHISE_RETAIL_RETURN,CHANNELNAME,FR011 - RK Puram Franchise,CONSIGN_FR_RLS_RKPURAM,true,"Owner 2026-12-02: RLS franchise store, closed",BR-035
+FRANCHISE_INVENTORY_SNAPSHOT,location column header,FR011 - RK Puram Franchise,CONSIGN_FR_RLS_RKPURAM,true,"Owner 2026-12-02: RLS franchise store, closed",BR-035
 ERP_RETAIL_SALES,CHANNELNAME,08 Bagru Popup,POPUP_BAGRU,false,Exact ERP location name,
 ERP_RETAIL_SALES,CHANNELNAME,08 Jaipur - Meeraki,STORE_JPR_MEERAKI,false,Exact ERP location name,
 ERP_RETAIL_SALES,CHANNELNAME,07 Delhi - GK Store,STORE_DEL_GK,false,Exact ERP location name,
@@ -253,8 +259,8 @@ ERP_RETAIL_SALES,CHANNELNAME,27 Mumbai - Infiniti Malad,STORE_MUM_INFINITI,false
 ERP_RETAIL_SALES,CHANNELNAME,27 Mumbai - SIB Bandra,STORE_MUM_SIB_BANDRA,false,Exact ERP location name,
 ERP_RETAIL_SALES,CHANNELNAME,30 Goa - Anjuna,STORE_GOA_ANJUNA,false,Exact ERP location name,
 ERP_RETAIL_SALES,CHANNELNAME,24 CG Road - Ahmd,STORE_AMD_CGROAD,false,Exact ERP location name,
-ERP_RETAIL_SALES,CHANNELNAME,07 DEPL Delhi,DEPL_DELHI,false,Exact ERP location name,
 ERP_RETAIL_SALES,CHANNELNAME,09 DEPL - Lucknow,DEPL_LUCKNOW,false,Exact ERP location name,
+ERP_RETAIL_SALES,CHANNELNAME,07 DEPL Delhi,DEPL_DELHI,false,Exact ERP location name,
 ERP_RETAIL_SALES,CHANNELNAME,27 DEPL Mumbai - PPOB,DEPL_MUMBAI_PPOB,false,Exact ERP location name,
 ERP_RETAIL_SALES,CHANNELNAME,08 Essential - DFAL,DFAL,false,Exact ERP location name,
 ERP_RETAIL_SALES,CHANNELNAME,Head Office,HEAD_OFFICE,false,Exact ERP location name,BR-016
@@ -280,8 +286,8 @@ ERP_DOMESTIC_SALES,CHANNELNAME,27 Mumbai - Infiniti Malad,STORE_MUM_INFINITI,fal
 ERP_DOMESTIC_SALES,CHANNELNAME,27 Mumbai - SIB Bandra,STORE_MUM_SIB_BANDRA,false,Exact ERP location name,
 ERP_DOMESTIC_SALES,CHANNELNAME,30 Goa - Anjuna,STORE_GOA_ANJUNA,false,Exact ERP location name,
 ERP_DOMESTIC_SALES,CHANNELNAME,24 CG Road - Ahmd,STORE_AMD_CGROAD,false,Exact ERP location name,
-ERP_DOMESTIC_SALES,CHANNELNAME,07 DEPL Delhi,DEPL_DELHI,false,Exact ERP location name,
 ERP_DOMESTIC_SALES,CHANNELNAME,09 DEPL - Lucknow,DEPL_LUCKNOW,false,Exact ERP location name,
+ERP_DOMESTIC_SALES,CHANNELNAME,07 DEPL Delhi,DEPL_DELHI,false,Exact ERP location name,
 ERP_DOMESTIC_SALES,CHANNELNAME,27 DEPL Mumbai - PPOB,DEPL_MUMBAI_PPOB,false,Exact ERP location name,
 ERP_DOMESTIC_SALES,CHANNELNAME,08 Essential - DFAL,DFAL,false,Exact ERP location name,
 ERP_DOMESTIC_SALES,CHANNELNAME,Head Office,HEAD_OFFICE,false,Exact ERP location name,BR-016
@@ -321,8 +327,8 @@ ERP_DOMESTIC_RETURN,CHANNELNAME,27 Mumbai - Infiniti Malad,STORE_MUM_INFINITI,fa
 ERP_DOMESTIC_RETURN,CHANNELNAME,27 Mumbai - SIB Bandra,STORE_MUM_SIB_BANDRA,false,Exact ERP location name,
 ERP_DOMESTIC_RETURN,CHANNELNAME,30 Goa - Anjuna,STORE_GOA_ANJUNA,false,Exact ERP location name,
 ERP_DOMESTIC_RETURN,CHANNELNAME,24 CG Road - Ahmd,STORE_AMD_CGROAD,false,Exact ERP location name,
-ERP_DOMESTIC_RETURN,CHANNELNAME,07 DEPL Delhi,DEPL_DELHI,false,Exact ERP location name,
 ERP_DOMESTIC_RETURN,CHANNELNAME,09 DEPL - Lucknow,DEPL_LUCKNOW,false,Exact ERP location name,
+ERP_DOMESTIC_RETURN,CHANNELNAME,07 DEPL Delhi,DEPL_DELHI,false,Exact ERP location name,
 ERP_DOMESTIC_RETURN,CHANNELNAME,27 DEPL Mumbai - PPOB,DEPL_MUMBAI_PPOB,false,Exact ERP location name,
 ERP_DOMESTIC_RETURN,CHANNELNAME,08 Essential - DFAL,DFAL,false,Exact ERP location name,
 ERP_DOMESTIC_RETURN,CHANNELNAME,Head Office,HEAD_OFFICE,false,Exact ERP location name,BR-016

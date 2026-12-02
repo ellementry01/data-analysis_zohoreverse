@@ -42,10 +42,29 @@ GROUP BY d.calendar_date, d.fiscal_year_label, d.fiscal_month, d.month_start_dat
 -- Current stock per location and SKU, each location counted ONCE from its system of record (BR-025).
 -- Locations with no report of their own (partner consignment, employees) come from the ledger (BR-022, BR-029):
 -- movements since the period start only, so those balances lack an opening figure (basis says so).
+-- 2.30 (owner, 2 Dec 2026, D-080): franchise locations (FRANCHISE_ERP) take the store's own count from the franchise stores'
+-- Expand (newest FRANCHISE_INVENTORY_SNAPSHOT) instead of the ledger.
+-- 2.30 (owner, 2 Dec 2026): "stock value" means the warehouse only; every other stock is shown under its own category.
+-- stock_category is that grouping, kept here (not in the app) so a new location type cannot slip into the wrong group
+-- unnoticed: anything not named below is 'Other'.
+CREATE OR REPLACE FUNCTION mart.stock_category(location_type TEXT, operated_by TEXT, location_code TEXT) RETURNS VARCHAR(40)
+LANGUAGE sql IMMUTABLE AS $$
+    SELECT (CASE
+        WHEN location_type IN ('CENTRAL_WAREHOUSE', 'OFFLINE_WAREHOUSE', 'HEAD_OFFICE') THEN 'Warehouse'
+        WHEN location_type IN ('OWN_STORE', 'POPUP_STORE') THEN 'Own stores'
+        WHEN location_type = 'AMAZON_FBA' THEN 'Amazon FBA'
+        WHEN location_type = 'PARTNER_CONSIGNMENT' AND (operated_by IN ('INSTAMART', 'BLINKIT', 'ZEPTO') OR location_code = 'CONSIGN_ZEPTO')
+            THEN 'Quick commerce'
+        WHEN location_type = 'PARTNER_CONSIGNMENT' AND operated_by = 'FRANCHISE' THEN 'Franchise stores'
+        WHEN location_type = 'PARTNER_CONSIGNMENT' AND operated_by = 'SIS' THEN 'Shoppers Stop (shop-in-shop)'
+        ELSE 'Other' END)::VARCHAR(40)
+$$;
+
 CREATE OR REPLACE VIEW mart.v_stock_position_latest AS
 WITH sor AS (
     SELECT l.location_key, CASE l.inventory_system_of_record WHEN 'ERP' THEN 'ERP_INVENTORY_SNAPSHOT'
-           WHEN 'BLINKIT' THEN 'BLINKIT_INVENTORY' WHEN 'INSTAMART' THEN 'INSTAMART_INVENTORY' END AS source_name
+           WHEN 'BLINKIT' THEN 'BLINKIT_INVENTORY' WHEN 'INSTAMART' THEN 'INSTAMART_INVENTORY'
+           WHEN 'FRANCHISE_ERP' THEN 'FRANCHISE_INVENTORY_SNAPSHOT' END AS source_name
     FROM core.dim_location l WHERE l.is_stock_holding AND NOT l.is_unknown_member
       AND l.location_type NOT IN ('QC_FEEDER_WAREHOUSE', 'QC_PLATFORM_FACILITY')   -- 2.24 (owner, 30 Nov): platform stock is not ours: mart.v_platform_stock_latest
       AND l.location_type <> 'SUB_BRAND'),   -- 2.27 (owner, 1 Dec): sub-brand (DFAL) stock is kept apart: mart.v_sub_brand_stock_latest
@@ -72,7 +91,8 @@ SELECT l.location_code, l.location_name, l.location_type, l.operated_by, l.is_se
        p.current_cost AS unit_cost,
        CASE WHEN p.current_cost > 0 THEN x.on_hand_qty * p.current_cost END AS stock_value_cost,
        CASE WHEN p.current_cost > 0 THEN 'Cost known' ELSE 'Cost missing' END AS cost_status,
-       coalesce(p.sub_category, 'Uncategorised')::VARCHAR(100) AS sub_category_label
+       coalesce(p.sub_category, 'Uncategorised')::VARCHAR(100) AS sub_category_label,
+       mart.stock_category(l.location_type, l.operated_by, l.location_code) AS stock_category   -- 2.30
 FROM (SELECT * FROM snap UNION ALL SELECT * FROM ledger) x
 JOIN core.dim_location l ON l.location_key = x.location_key
 JOIN core.dim_product p ON p.product_key = x.product_key
@@ -447,7 +467,8 @@ CREATE OR REPLACE VIEW mart.v_stock_position_daily AS
 SELECT d.calendar_date AS snapshot_date, d.month_start_date, l.location_code, l.location_name, l.location_type, l.is_sellable_stock,
        p.sku_code, p.product_name, p.item_type, p.lifecycle_status, p.category, p.current_mrp,
        sum(s.on_hand_qty) AS on_hand_qty, sum(coalesce(s.sellable_qty, s.on_hand_qty)) AS sellable_qty, s.source_name,
-       p.current_cost AS unit_cost, sum(s.on_hand_qty) * p.current_cost AS stock_value_cost
+       p.current_cost AS unit_cost, sum(s.on_hand_qty) * p.current_cost AS stock_value_cost,
+       mart.stock_category(l.location_type, l.operated_by, l.location_code) AS stock_category   -- 2.30
 FROM core.fact_inventory_snapshot s
 JOIN core.dim_location l ON l.location_key = s.location_key
 JOIN core.dim_product p ON p.product_key = s.product_key
@@ -455,7 +476,9 @@ JOIN core.dim_date d ON d.date_key = s.snapshot_date_key
 WHERE NOT l.is_unknown_member AND l.location_type NOT IN ('QC_FEEDER_WAREHOUSE', 'QC_PLATFORM_FACILITY', 'SUB_BRAND')   -- 2.24 / 2.27: platform and sub-brand stock have their own views
   AND l.inventory_system_of_record = CASE s.source_name WHEN 'ERP_INVENTORY_SNAPSHOT' THEN 'ERP'
           WHEN 'BLINKIT_INVENTORY' THEN 'BLINKIT' WHEN 'INSTAMART_INVENTORY' THEN 'INSTAMART' END
-GROUP BY d.calendar_date, d.month_start_date, l.location_code, l.location_name, l.location_type, l.is_sellable_stock, p.sku_code,
+  -- 2.30: franchise stock (FRANCHISE_ERP, D-080) stays out of the history: partner stock was never in it and the franchise
+  -- count starts on 1 Dec 2026, so adding it would show a false jump. Current franchise stock: v_stock_position_latest.
+GROUP BY d.calendar_date, d.month_start_date, l.location_code, l.location_name, l.location_type, l.operated_by, l.is_sellable_stock, p.sku_code,
          p.product_name, p.item_type, p.lifecycle_status, p.category, p.current_mrp, s.source_name, p.current_cost;
 
 -- Returns with the sale they reverse (where the original invoice is loaded): how long after the sale goods come back.
@@ -525,7 +548,8 @@ JOIN core.dim_location l ON l.location_code = sp.location_code
 JOIN core.dim_product p ON p.sku_code = sp.sku_code
 LEFT JOIN sold so ON so.product_key = p.product_key
 LEFT JOIN since si ON si.location_key = l.location_key AND si.product_key = p.product_key
-WHERE sp.basis LIKE 'SNAPSHOT%' AND sp.item_type = 'TRADING' AND sp.on_hand_qty > 0;
+WHERE sp.basis LIKE 'SNAPSHOT%' AND sp.item_type = 'TRADING' AND sp.on_hand_qty > 0
+  AND sp.basis <> 'SNAPSHOT: FRANCHISE_INVENTORY_SNAPSHOT';   -- 2.30: franchise stock (now a snapshot, D-080) stays out, as before
 
 -- Stock at sale-or-return partners (Instamart, Blinkit) by month, from the ledger: sent, returned, sold through, and the
 -- running balance. Movements since the period start only: there is no opening balance (G-028), so closing_qty is
