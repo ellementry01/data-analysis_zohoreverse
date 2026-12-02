@@ -17,6 +17,7 @@ from __future__ import annotations
 import datetime as dt
 import os
 import re
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -25,7 +26,21 @@ from urllib.parse import unquote, urlsplit
 from dotenv import dotenv_values
 
 HERE = Path(__file__).resolve().parent
-PG_BIN = Path(os.environ.get("PG_BIN", r"C:\Program Files\PostgreSQL\18\bin"))
+WINDOWS_PG_BIN = Path(r"C:\Program Files\PostgreSQL\18\bin")
+
+
+def find_pg_bin() -> Path:
+    # 2 Dec 2026 review: PG_BIN if set, else the Windows install folder, else the folder holding psql on PATH (Ubuntu:
+    # /usr/bin), so the Linux server needs no configuration. Windows behaviour is unchanged.
+    if os.environ.get("PG_BIN"):
+        return Path(os.environ["PG_BIN"])
+    if WINDOWS_PG_BIN.is_dir():
+        return WINDOWS_PG_BIN
+    found = shutil.which("psql")
+    return Path(found).parent if found else WINDOWS_PG_BIN
+
+
+PG_BIN = find_pg_bin()
 
 
 def pg_env() -> tuple[dict, str]:
@@ -41,47 +56,104 @@ def pg_env() -> tuple[dict, str]:
     return env, db
 
 
+COMMANDS = ("loader", "transform", "agents", "seeds", "build", "pytest", "psql", "backup")
+VALUE_FLAGS = {"--started-by"}               # the transform/agents options that take a value
+
+
+class Usage(Exception):
+    """A command line dw.py cannot run as given (printed, exit code 2)."""
+
+
+def split_flags(rest: list[str]) -> tuple[list[str], list[str]]:
+    """Positional words and flags, wherever the flags stand. A flag in VALUE_FLAGS keeps the word after it."""
+    pos, flags, i = [], [], 0
+    while i < len(rest):
+        t = rest[i]
+        if t.startswith("-") and t != "-":
+            flags.append(t)
+            if t in VALUE_FLAGS and i + 1 < len(rest):
+                flags.append(rest[i + 1]); i += 1
+        else:
+            pos.append(t)
+        i += 1
+    return pos, flags
+
+
+def command_args(cmd: str, rest: list[str], db: str) -> list[str]:
+    """What dw.py runs for `cmd rest` (2 Dec 2026 review, Batch C). Before, a flag could land where a word was
+    expected: `transform run --started-by X` lost the database, `agents run --started-by X` took the flag as the
+    agent, `seeds --x` used "--x" as the database, and `backup --help` passed "--help" to pg_dump as the file and
+    reported "backup OK". Flags now pass through to the command that owns them; commands with no flags refuse them.
+    For build and backup the result is [database] / [file]; main runs those itself."""
+    if cmd == "loader":                      # the loader, pytest and psql own all their flags
+        return [sys.executable, "-m", "loader", *rest]
+    if cmd == "pytest":
+        return [sys.executable, "-m", "pytest", "-p", "no:cacheprovider", *rest]
+    if cmd == "psql":
+        return [str(PG_BIN / "psql"), "-v", "ON_ERROR_STOP=1", *rest]
+    pos, flags = split_flags(rest)
+    if cmd == "transform":                   # python -m transform run <database> [--started-by NAME]
+        return [sys.executable, "-m", "transform", pos[0] if pos else "run", pos[1] if len(pos) > 1 else db,
+                *pos[2:], *flags]
+    if cmd == "agents":                      # python -m agents run <which> <database> [--started-by NAME]
+        if pos and pos[0] != "run":
+            raise Usage(f"agents: unknown subcommand {pos[0]!r} (use: agents run [all|stock|operations])")
+        return [sys.executable, "-m", "agents", "run", pos[1] if len(pos) > 1 else "all", db, *pos[2:], *flags]
+    if flags:
+        raise Usage(f"{cmd} takes no flags (got {' '.join(flags)}); DW_DATABASE picks the database")
+    if cmd == "seeds":
+        if len(pos) > 1:
+            raise Usage("seeds takes at most one database name")
+        return [sys.executable, "-m", "loader.seeds", pos[0] if pos else db]
+    if cmd == "build":
+        if len(pos) != 1:
+            raise Usage("build takes exactly one new database name")
+        return pos
+    if cmd == "backup":
+        if len(pos) > 1:
+            raise Usage("backup takes at most one file name")
+        return [pos[0] if pos else str(HERE.parent / "backups" / f"{db}_{dt.datetime.now():%Y-%m-%d_%H%M}.dump")]
+    raise Usage(f"unknown command {cmd!r}")
+
+
 def main(argv: list[str]) -> int:
     if not argv:
         print(__doc__); return 2
-    env, db = pg_env()
     cmd, rest = argv[0], argv[1:]
-    if cmd == "loader":
-        args = [sys.executable, "-m", "loader", *rest]
-    elif cmd == "transform":
-        args = [sys.executable, "-m", "transform", *(rest if len(rest) > 1 else [*(rest or ["run"]), db])]
-    elif cmd == "agents":                    # python -m agents run <which> <database>
-        which = rest[1] if len(rest) > 1 else "all"
-        args = [sys.executable, "-m", "agents", "run", which, db, *rest[2:]]
-    elif cmd == "seeds":
-        args = [sys.executable, "-m", "loader.seeds", rest[0] if rest else db]
-    elif cmd == "build":                     # same files, same order as build_db.sh, without needing bash on Windows
+    if cmd in ("-h", "--help", "help"):
+        print(__doc__); return 0
+    if cmd not in COMMANDS:                  # checked before reading .env
+        print(__doc__)
+        print(f"dw.py: unknown command {cmd!r}" + (" (flags go after the command; DW_DATABASE picks the database)"
+                                                   if cmd.startswith("-") else ""), file=sys.stderr)
+        return 2
+    env, db = pg_env()
+    try:
+        args = command_args(cmd, rest, db)
+    except Usage as e:
+        print(f"dw.py: {e}", file=sys.stderr); return 2
+    if cmd == "build":                       # same files, same order as build_db.sh, without needing bash on Windows
         files = re.findall(r"\b\d{3}_\w+\.sql\b", (HERE / "build_db.sh").read_text(encoding="utf-8"))
         for f in files:
             print(f">> {f}", flush=True)
-            r = subprocess.run([str(PG_BIN / "psql"), "-d", rest[0], "-v", "ON_ERROR_STOP=1", "-q", "--single-transaction",
+            r = subprocess.run([str(PG_BIN / "psql"), "-d", args[0], "-v", "ON_ERROR_STOP=1", "-q", "--single-transaction",
                                 "-f", str(HERE / "sql" / f)], env=env)
             if r.returncode:
                 return r.returncode
         print("Build complete.")
         return 0
-    elif cmd == "pytest":                    # tests against a DISPOSABLE database: set DW_DATABASE to it
+    if cmd == "pytest":                      # tests against a DISPOSABLE database: set DW_DATABASE to it
         if db == "ellementry_dw":
             sys.exit("refusing to run tests against ellementry_dw: set DW_DATABASE to a disposable copy")
         env.update(DW_TEST_DATABASE=db, DW_TRANSFORM_DB=db)
-        args = [sys.executable, "-m", "pytest", "-p", "no:cacheprovider", *rest]
-    elif cmd == "psql":
-        args = [str(PG_BIN / "psql"), "-v", "ON_ERROR_STOP=1", *rest]
-    elif cmd == "backup":
-        out = rest[0] if rest else str(HERE.parent / "backups" / f"{db}_{dt.datetime.now():%Y-%m-%d_%H%M}.dump")
+    if cmd == "backup":
+        out = args[0]
         Path(out).parent.mkdir(parents=True, exist_ok=True)
         r = subprocess.run([str(PG_BIN / "pg_dump"), "--format=custom", "--file", out, db], env=env)
         if r.returncode == 0:
             r = subprocess.run([str(PG_BIN / "pg_restore"), "--list", out], env=env, stdout=subprocess.DEVNULL)
         print(f"backup {'OK' if r.returncode == 0 else 'FAILED'}: {out}")
         return r.returncode
-    else:
-        print(__doc__); return 2
     return subprocess.run(args, cwd=HERE, env=env).returncode
 
 

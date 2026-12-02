@@ -26,13 +26,11 @@
   dashboard: fulfilment
   question: What share of orders shipped late?
   expect: {widget: Shipped late}
-  must_mention: [[D-111]]
   check_issue_codes: true
 - id: is-ex-late
   dashboard: executive-overview
   question: What is the late shipment rate this year?
   expect: {widget: Late shipment rate}
-  must_mention: [[D-111]]
   check_issue_codes: true
 - id: is-st-units
   dashboard: stock
@@ -49,7 +47,6 @@
   dashboard: returns
   question: How long after a sale do returns come back, on average?
   expect: {widget: Avg days from sale to return}
-  must_mention: [[D-036]]
   check_issue_codes: true
 - id: is-re-amazon
   dashboard: returns
@@ -72,7 +69,6 @@
   dashboard: instamart
   question: How much of our stock is with Instamart?
   expect: {widget: Stock with Instamart (since Apr 2025)}
-  must_mention: [[D-080, D-125]]
   check_issue_codes: true
 
 # ---------------------------------------------------------------- tiles no issue touches

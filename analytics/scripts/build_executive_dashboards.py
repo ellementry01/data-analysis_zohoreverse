@@ -1,6 +1,7 @@
 """
 Builds the executive dashboards of the prototype in a workspace connected to the Ellementry warehouse, through the
-public API (the same calls the UI makes). Re-runnable: dashboards with these names are replaced (new ids).
+public API (the same calls the UI makes). Re-runnable: dashboards that already exist are skipped; with --replace-existing
+they are rebuilt (new ids): the new one is built first and the old one is deleted only if every widget of the new one works.
 
     python scripts/build_executive_dashboards.py [--base http://localhost:8000] [--workspace 34] [--only NAME ...]
 
@@ -412,6 +413,8 @@ def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--base", default="http://localhost:8000"); ap.add_argument("--workspace", type=int, default=34)
     ap.add_argument("--only", nargs="+", metavar="NAME", help="build only these dashboards (the others keep their ids)")
+    ap.add_argument("--replace-existing", action="store_true",
+                    help="rebuild dashboards that already exist (new ids; never Stock or Fulfilment). Without it they are skipped")
     a = ap.parse_args()
     unknown = [n for n in a.only or [] if n not in DASHBOARD_META]
     if unknown:
@@ -425,9 +428,15 @@ def main() -> int:
             with urllib.request.urlopen(req, timeout=300) as r:
                 return r.status, json.loads(r.read() or b"null")
         except urllib.error.HTTPError as e:
-            return e.code, json.loads(e.read() or b"null")
+            raw = e.read() or b"null"
+            try:
+                return e.code, json.loads(raw)
+            except ValueError:                    # a proxy or restart answers with HTML, not JSON
+                return e.code, raw[:200].decode("utf-8", "replace")
 
-    live = call("GET", "/dashboards")[1]
+    s, live = call("GET", "/dashboards")
+    if s != 200:
+        print(f"could not list the dashboards (HTTP {s}): {live}"); return 1
     by_key = {d.get("key"): d["id"] for d in live}
     by_name = {d["name"]: d["id"] for d in live}
     failures = 0
@@ -436,11 +445,20 @@ def main() -> int:
             continue
         key, domain = DASHBOARD_META[name]
         old = by_key.get(key) or by_name.get(name)
-        if old:
-            call("DELETE", f"/dashboards/{old}")
-        s, d = call("POST", "/dashboards", {"name": name, "description": desc, "filters": filters, "key": key, "domain": domain})
+        # 2 Dec 2026 review: the old dashboard used to be deleted FIRST, so a failure afterwards left management without it.
+        # Now an existing dashboard is only rebuilt with --replace-existing (never Stock or Fulfilment: their ids are used
+        # by management), the new one is built under a temporary key, and the old one is deleted only after every widget
+        # of the new one worked; the new one then takes over the key.
+        if old and not a.replace_existing:
+            print(f"{name}: exists (dashboard {old}), skipped. Edit its widgets in place, or use --replace-existing"); continue
+        if old and key in ("stock", "fulfilment"):
+            print(f"{name}: never rebuilt (management uses its id); edit its widgets with update_dashboard_widgets.py")
+            failures += 1; continue
+        s, d = call("POST", "/dashboards", {"name": name, "description": desc, "filters": filters,
+                                            "key": f"{key}-new" if old else key, "domain": domain})
         if s != 201:
             print(f"FAILED dashboard {name}: {d}"); failures += 1; continue
+        before = failures
         for title, ct, spec, layout, options in widgets:
             s, w = call("POST", f"/dashboards/{d['id']}/widgets",
                         {"title": title, "chart_type": ct, "spec": spec, "layout": layout, "options": options})
@@ -454,6 +472,18 @@ def main() -> int:
             if not rows:
                 failures += 1
             print(f"  {name} / {title}: {status}")
+        if old:
+            if failures > before:
+                print(f"{name}: the new dashboard {d['id']} had problems; the old one ({old}) is kept. Delete {d['id']} by hand")
+                continue
+            s, r = call("DELETE", f"/dashboards/{old}")
+            if s not in (200, 204):
+                print(f"{name}: could not delete the old dashboard {old} (HTTP {s}); the new one is {d['id']}"); failures += 1
+                continue
+            s, r = call("PUT", f"/dashboards/{d['id']}", {"name": name, "description": desc, "filters": filters,
+                                                          "key": key, "domain": domain})
+            if s != 200:
+                print(f"{name}: new dashboard {d['id']} could not take the key '{key}' (HTTP {s}): {r}"); failures += 1
         print(f"{name}: dashboard {d['id']}, {len(widgets)} widgets")
     return 1 if failures else 0
 

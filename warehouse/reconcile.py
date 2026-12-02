@@ -11,12 +11,13 @@ Rules applied here are the documented ones, written independently of the SQL:
 """
 from __future__ import annotations
 
-import csv
 import subprocess
 import sys
 from pathlib import Path
 
 import pandas as pd
+
+from loader.manifest_order import files_of
 
 HERE = Path(__file__).resolve().parent
 
@@ -28,85 +29,143 @@ def sql(q: str) -> list[list[str]]:
     return [l.split("\t") for l in p.stdout.strip().splitlines() if l]
 
 
+def one(q: str) -> str | None:
+    """The first value of the first row, or None when the query gives no row or NULL (psql -At prints NULL as an empty
+    line, which sql() drops). 2 Dec 2026 review B6: indexing sql(q)[0][0] crashed reconcile instead of printing DIFF."""
+    rows = sql(q)
+    return rows[0][0] if rows and rows[0] and rows[0][0] != "" else None
+
+
 def files(exports: Path, source: str) -> list[Path]:
-    rows = csv.DictReader(open(exports / "MANIFEST.tsv", encoding="utf-8"), delimiter="\t")
-    return [exports / r["file"] for r in rows if r["source"] == source and not r["file"].startswith("_originals/")]
+    # 2 Dec 2026 review: oldest first in exactly the order load_manifest.py loads them (one shared helper, the only warehouse
+    # code used here), so the "latest file" below is the one with the highest batch_id in staging
+    return files_of(exports, source)
 
 
 def num(s: pd.Series) -> pd.Series:
     return pd.to_numeric(s.astype(str).str.replace(",", "").str.strip(), errors="coerce")
 
 
+def stack(paths: list[Path], read) -> pd.DataFrame | None:
+    """Every file of a source, oldest first, with its position in `_file`; None when the source has no files (2 Dec 2026
+    review, Batch C: pd.concat of nothing crashed reconcile; the caller now prints DIFF lines instead)."""
+    frames = [read(f).assign(_file=n) for n, f in enumerate(paths)]
+    return pd.concat(frames, ignore_index=True) if frames else None
+
+
+def latest_file_rows(d: pd.DataFrame, keys: list) -> pd.DataFrame:
+    """The rows of the latest file per key, as staging's max(batch_id) OVER (PARTITION BY btrim(key)). Keys are compared
+    trimmed; an empty cell (NULL in raw) and a whitespace-only one ('' after btrim) are each a group of their own, as in
+    SQL. 2 Dec 2026 review, Batch C: groupby dropped rows whose key was blank (the warehouse keeps them), and dispatch
+    collapsed every blank delivery number into one row and compared numbers untrimmed."""
+    keys = [k.str.strip() if k.dtype == object else k for k in keys]
+    return d[d["_file"] == d.groupby(keys, dropna=False)["_file"].transform("max")]
+
+
+def _show(v) -> str:
+    return f"{'(no value)':>18s}" if v is None or pd.isna(v) else f"{float(v):>18,.2f}"
+
+
+def compare(name: str, ours, theirs, tol: float = 0.01) -> bool:
+    """Print one OK/DIFF line. A side with no value (no row, NULL, NaN) is a DIFF, never a crash (review B6)."""
+    missing = any(v is None or pd.isna(v) for v in (ours, theirs))
+    ok = not missing and abs(float(ours) - float(theirs)) <= tol
+    print(f"{'OK  ' if ok else 'DIFF'} {name:58s} files {_show(ours)}   warehouse {_show(theirs)}")
+    return ok
+
+
 def main(exports: Path) -> int:
     # the period of the last successful build (the setting may say 'yesterday': the build recorded the date it used)
-    start, end = [pd.Timestamp(v) for v in sql("SELECT period_start, period_end FROM meta.transform_run WHERE status = 'SUCCEEDED' "
-                                               "ORDER BY transform_run_id DESC LIMIT 1")[0]]
+    run = sql("SELECT period_start, period_end FROM meta.transform_run WHERE status = 'SUCCEEDED' "
+              "ORDER BY transform_run_id DESC LIMIT 1")
+    if not run:
+        print("DIFF no successful transform run in meta.transform_run: nothing to reconcile")
+        return 1
+    start, end = [pd.Timestamp(v) for v in run[0]]
     inside = lambda d: (d >= start) & (d <= end + pd.Timedelta(days=1) - pd.Timedelta(seconds=1))
     checks = []
 
     def check(name, ours, theirs, tol=0.01):
-        ok = abs(float(ours) - float(theirs)) <= tol
-        checks.append(ok)
-        print(f"{'OK  ' if ok else 'DIFF'} {name:58s} files {float(ours):>18,.2f}   warehouse {float(theirs):>18,.2f}")
+        checks.append(compare(name, ours, theirs, tol))
+
+    def no_files(source, names):
+        for name in names:
+            print(f"DIFF {name:58s} no {source} files in the manifest")
+            checks.append(False)
 
     # ---- sales: re-exports overlap by bill number; the latest file per bill wins, as in staging. A bill is its number
     # within a financial year (the ERP restarts numbering every April), so the key includes the financial year.
     def lines(source, date_col, value_col, qty_col, key="BILLNUM"):
-        frames = []
-        for i, f in enumerate(files(exports, source)):
-            d = pd.read_excel(f, sheet_name="Sheet1", dtype=str); d["_file"] = i; frames.append(d)
-        d = pd.concat(frames, ignore_index=True)
+        d = stack(files(exports, source), lambda f: pd.read_excel(f, sheet_name="Sheet1", dtype=str))
+        if d is None:
+            return None
         d["_date"] = pd.to_datetime(d[date_col], errors="coerce")
         d["_fy"] = (d["_date"] - pd.DateOffset(months=3)).dt.year.fillna(0)
-        d["_latest"] = d.groupby([d[key].str.strip(), d["_fy"]])["_file"].transform("max")
-        d = d[d["_file"] == d["_latest"]]
+        d = latest_file_rows(d, [d[key], d["_fy"]]).copy()
         d["_v"] = num(d[value_col]); d["_q"] = num(d[qty_col])
         return d[inside(d["_date"]) & (d["_q"] > 0)]
 
     r = lines("ERP_RETAIL_SALES", "BILLDATE", "PRODDOCVALUE", "PRODCONTACTQTY")
-    check("retail invoice lines in period", len(r), sql("SELECT count(*) FROM core.fact_sales_line WHERE source_name = 'ERP_RETAIL_SALES'")[0][0], 0)
-    check("retail invoices excl. GST (PRODDOCVALUE >= 0)", r.loc[r["_v"] >= 0, "_v"].sum(),
-          sql("SELECT sum(net_sales_amount) FROM core.fact_sales_line WHERE source_name = 'ERP_RETAIL_SALES' AND net_amount_method = 'SOURCE'")[0][0])
+    if r is None:
+        no_files("ERP_RETAIL_SALES", ["retail invoice lines in period", "retail invoices excl. GST (PRODDOCVALUE >= 0)"])
+    else:
+        check("retail invoice lines in period", len(r), one("SELECT count(*) FROM core.fact_sales_line WHERE source_name = 'ERP_RETAIL_SALES'"), 0)
+        check("retail invoices excl. GST (PRODDOCVALUE >= 0)", r.loc[r["_v"] >= 0, "_v"].sum(),
+              one("SELECT sum(net_sales_amount) FROM core.fact_sales_line WHERE source_name = 'ERP_RETAIL_SALES' AND net_amount_method = 'SOURCE'"))
     d = lines("ERP_DOMESTIC_SALES", "BILLDATETIME", "Taxable", "Quantity")
-    check("domestic invoice lines in period", len(d), sql("SELECT count(*) FROM core.fact_sales_line WHERE source_name = 'ERP_DOMESTIC_SALES'")[0][0], 0)
-    check("domestic invoices excl. GST (Taxable >= 0)", d.loc[d["_v"] >= 0, "_v"].sum(),
-          sql("SELECT sum(net_sales_amount) FROM core.fact_sales_line WHERE source_name = 'ERP_DOMESTIC_SALES' AND net_amount_method = 'SOURCE'")[0][0])
+    if d is None:
+        no_files("ERP_DOMESTIC_SALES", ["domestic invoice lines in period", "domestic invoices excl. GST (Taxable >= 0)"])
+    else:
+        check("domestic invoice lines in period", len(d), one("SELECT count(*) FROM core.fact_sales_line WHERE source_name = 'ERP_DOMESTIC_SALES'"), 0)
+        check("domestic invoices excl. GST (Taxable >= 0)", d.loc[d["_v"] >= 0, "_v"].sum(),
+              one("SELECT sum(net_sales_amount) FROM core.fact_sales_line WHERE source_name = 'ERP_DOMESTIC_SALES' AND net_amount_method = 'SOURCE'"))
     rr = lines("ERP_RETAIL_RETURN", "RETURNDATE", "PRODDOCVALUE", "PRODCONTACTQTY", key="RETURNNUM")
-    check("retail return lines in period", len(rr), sql("SELECT count(*) FROM core.fact_return_line WHERE source_name = 'ERP_RETAIL_RETURN'")[0][0], 0)
-    check("retail returns excl. GST", rr.loc[rr["_v"] >= 0, "_v"].sum(),
-          sql("SELECT sum(net_return_amount) FROM core.fact_return_line WHERE source_name = 'ERP_RETAIL_RETURN' AND net_amount_method = 'SOURCE'")[0][0])
+    if rr is None:
+        no_files("ERP_RETAIL_RETURN", ["retail return lines in period", "retail returns excl. GST"])
+    else:
+        check("retail return lines in period", len(rr), one("SELECT count(*) FROM core.fact_return_line WHERE source_name = 'ERP_RETAIL_RETURN'"), 0)
+        check("retail returns excl. GST", rr.loc[rr["_v"] >= 0, "_v"].sum(),
+              one("SELECT sum(net_return_amount) FROM core.fact_return_line WHERE source_name = 'ERP_RETAIL_RETURN' AND net_amount_method = 'SOURCE'"))
 
     # ---- monthly retail invoices (what a sales chart shows)
-    wh = dict((m, float(v)) for m, v in sql(
-        "SELECT to_char(d.month_start_date, 'YYYY-MM'), sum(s.net_sales_amount) FROM core.fact_sales_line s "
-        "JOIN core.dim_date d ON d.date_key = s.bill_date_key WHERE s.source_name = 'ERP_RETAIL_SALES' AND s.net_amount_method = 'SOURCE' GROUP BY 1"))
-    pos = r[r["_v"] >= 0]
-    for m, v in pos.groupby(pos["_date"].dt.strftime("%Y-%m"))["_v"].sum().items():
-        check(f"retail invoices excl. GST, {m}", v, wh.get(m, 0))
+    if r is not None:
+        wh = dict((m, float(v)) for m, v in sql(
+            "SELECT to_char(d.month_start_date, 'YYYY-MM'), sum(s.net_sales_amount) FROM core.fact_sales_line s "
+            "JOIN core.dim_date d ON d.date_key = s.bill_date_key WHERE s.source_name = 'ERP_RETAIL_SALES' AND s.net_amount_method = 'SOURCE' GROUP BY 1"))
+        pos = r[r["_v"] >= 0]
+        for m, v in pos.groupby(pos["_date"].dt.strftime("%Y-%m"))["_v"].sum().items():
+            check(f"retail invoices excl. GST, {m}", v, wh.get(m, 0))
 
-    # ---- dispatch
-    w = pd.concat((pd.read_excel(f, dtype={"Outbound Delivery No": str}) for f in files(exports, "WMS_DISPATCH")), ignore_index=True)
-    w = w.drop_duplicates("Outbound Delivery No", keep="last")
-    w = w[inside(pd.to_datetime(w["Order Date"]))]
-    check("dispatch deliveries in period", len(w), sql("SELECT count(*) FROM core.fact_shipment")[0][0], 0)
-    check("dispatch RTO deliveries", w["Status"].isin(["RTO Delivered", "isRTOInitiated"]).sum(),
-          sql("SELECT count(*) FROM core.fact_shipment WHERE is_rto")[0][0], 0)
+    # ---- dispatch: the latest file per (trimmed) delivery number wins, as in staging
+    w = stack(files(exports, "WMS_DISPATCH"), lambda f: pd.read_excel(f, dtype={"Outbound Delivery No": str}))
+    if w is None:
+        no_files("WMS_DISPATCH", ["dispatch deliveries in period", "dispatch RTO deliveries"])
+    else:
+        w = latest_file_rows(w, [w["Outbound Delivery No"]])
+        w = w[inside(pd.to_datetime(w["Order Date"]))]
+        check("dispatch deliveries in period", len(w), one("SELECT count(*) FROM core.fact_shipment"), 0)
+        check("dispatch RTO deliveries", w["Status"].isin(["RTO Delivered", "isRTOInitiated"]).sum(),
+              one("SELECT count(*) FROM core.fact_shipment WHERE is_rto"), 0)
 
     # ---- platform sell-out (demand). The daily portal files overlap (30 Nov 2026: Blinkit's last 7 days, Instamart's month so
     # far), so, as in staging, the latest file wins: per order day for Instamart, per order and item for Blinkit.
-    i = pd.concat((pd.read_excel(f, sheet_name="Sales Report").assign(_file=n) for n, f in enumerate(files(exports, "INSTAMART_SALES"))),
-                  ignore_index=True)
-    i["_day"] = pd.to_datetime(i["ORDERED_DATE"])
-    i = i[i["_file"] == i.groupby(i["_day"].dt.date)["_file"].transform("max")]
-    i = i[inside(i["_day"]) & i["STORE_ID"].notna()]
-    check("Instamart units sold in period", num(i["UNITS_SOLD"]).sum(),
-          sql("SELECT coalesce(sum(units_sold), 0) FROM core.fact_partner_sellout WHERE source_name = 'INSTAMART_SALES'")[0][0])
-    b = pd.concat((pd.read_excel(f, sheet_name="Sheet1", dtype=str).assign(_file=n) for n, f in enumerate(files(exports, "BLINKIT_SALES"))),
-                  ignore_index=True)
-    b = b[b["_file"] == b.groupby([b["Order Id"].str.strip(), b["Item Id"].str.strip()])["_file"].transform("max")]
-    b = b[inside(pd.to_datetime(b["Order Date"])) & (b["Order Status"].str.upper().str.strip() == "DELIVERED")]
-    check("Blinkit delivered units in period", num(b["Quantity"]).sum(),
-          sql("SELECT coalesce(sum(units_sold), 0) FROM core.fact_partner_sellout WHERE source_name = 'BLINKIT_SALES'")[0][0])
+    i = stack(files(exports, "INSTAMART_SALES"), lambda f: pd.read_excel(f, sheet_name="Sales Report"))
+    if i is None:
+        no_files("INSTAMART_SALES", ["Instamart units sold in period"])
+    else:
+        i["_day"] = pd.to_datetime(i["ORDERED_DATE"])
+        i = i[i["_file"] == i.groupby(i["_day"].dt.date)["_file"].transform("max")]
+        i = i[inside(i["_day"]) & i["STORE_ID"].notna()]
+        check("Instamart units sold in period", num(i["UNITS_SOLD"]).sum(),
+              one("SELECT coalesce(sum(units_sold), 0) FROM core.fact_partner_sellout WHERE source_name = 'INSTAMART_SALES'"))
+    b = stack(files(exports, "BLINKIT_SALES"), lambda f: pd.read_excel(f, sheet_name="Sheet1", dtype=str))
+    if b is None:
+        no_files("BLINKIT_SALES", ["Blinkit delivered units in period"])
+    else:
+        b = latest_file_rows(b, [b["Order Id"], b["Item Id"]])
+        b = b[inside(pd.to_datetime(b["Order Date"])) & (b["Order Status"].str.upper().str.strip() == "DELIVERED")]
+        check("Blinkit delivered units in period", num(b["Quantity"]).sum(),
+              one("SELECT coalesce(sum(units_sold), 0) FROM core.fact_partner_sellout WHERE source_name = 'BLINKIT_SALES'"))
 
     print(f"\n{sum(checks)} of {len(checks)} checks agree")
     return 0 if all(checks) else 1

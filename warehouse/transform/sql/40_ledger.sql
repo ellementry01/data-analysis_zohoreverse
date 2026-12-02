@@ -20,8 +20,10 @@ WHERE dl.location_code = (SELECT setting_value FROM meta.pipeline_setting WHERE 
 -- classify each sales line once
 CREATE TEMP TABLE sales_mv ON COMMIT DROP AS
 SELECT s.sales_line_id, s.bill_date_key d, s.location_key, s.product_key, s.quantity q, s.partner_key,
-       CASE WHEN s.is_promotion THEN 'PROMOTION'                                   -- given away (owner, 27 Nov 2026)
-            WHEN pt.is_internal THEN 'EMPLOYEE' WHEN pt.is_sale_or_return THEN 'CONSIGNMENT'
+       -- review C (2 Dec 2026): stock sent to employees or sale-or-return partners moves there even if billed at Rs 0-3,
+       -- so those rules come before the promotion rule (no such line so far)
+       CASE WHEN pt.is_internal THEN 'EMPLOYEE' WHEN pt.is_sale_or_return THEN 'CONSIGNMENT'
+            WHEN s.is_promotion THEN 'PROMOTION'                                   -- given away (owner, 27 Nov 2026)
             WHEN pt.partner_type = 'UNCLASSIFIED' OR s.partner_key = -1 THEN 'UNCLASSIFIED' ELSE 'SALE' END AS kind,
        cs.location_key AS consign_loc
 FROM core.fact_sales_line s

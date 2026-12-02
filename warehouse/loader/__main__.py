@@ -26,6 +26,10 @@ def _date(s: str) -> dt.date:
         raise argparse.ArgumentTypeError(f"'{s}' is not a date in YYYY-MM-DD form")
 
 
+def _notes(e: BaseException) -> str:
+    return "".join(f"\n  {n}" for n in getattr(e, "__notes__", ()))
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(prog="python -m loader", description="Land source exports in the raw layer.")
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -65,13 +69,13 @@ def main(argv=None) -> int:
         o = load_file(a.source, a.file, as_of=a.as_of, loaded_by=a.loaded_by, dry_run=a.dry_run, accept_draft=a.accept_draft,
                       as_of_assumed=a.as_of_assumed)
     except ContractError as e:
-        print(f"REJECTED  {a.source}  {a.file.name}\n  {e}", file=sys.stderr); return 1
+        print(f"REJECTED  {a.source}  {a.file.name}\n  {e}" + _notes(e), file=sys.stderr); return 1
     except LoadRefused as e:
         print(f"REFUSED   {e}", file=sys.stderr); return 2
     except AlreadyLoaded as e:
         print(f"SKIPPED   {e}", file=sys.stderr); return 3
     except Exception as e:
-        print(f"ERROR     {type(e).__name__}: {e}\n  Nothing was committed; the attempt is recorded as FAILED where possible.",
+        print(f"ERROR     {type(e).__name__}: {e}{_notes(e)}\n  Nothing was committed; the attempt is recorded as FAILED where possible.",
               file=sys.stderr); return 4
 
     period = f"{o.period[0]} .. {o.period[1]}" if o.period else f"as of {o.as_of}"

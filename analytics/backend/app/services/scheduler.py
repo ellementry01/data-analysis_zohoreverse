@@ -94,6 +94,9 @@ def run_due_schedules() -> int:
             try:
                 res = sync_dataset(db, ws, ds, force=False)
                 s.last_status = f"ok: {res['rows']} rows" + (", unchanged" if res.get("unchanged") else "")
+                if res.get("truncated"):   # 2 Dec 2026 review, B3: the row cap was hit
+                    s.last_status += f" (cut: {res['warning']})"
+                    log.warning("Scheduled sync of dataset %s: %s", s.dataset_id, res["warning"])
                 if not res.get("unchanged"):
                     synced.add(s.workspace_id)
             except Exception as e:  # keep scheduling other datasets

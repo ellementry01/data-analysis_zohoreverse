@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { ArrowLeft, ChevronLeft, ChevronRight, Download, Plus, RefreshCw, Trash2, Wand2 } from "lucide-react";
-import { api, Column, Dataset, DataType } from "../api/client";
+import { api, Column, Dataset, DataType, truncatedNote } from "../api/client";
 import { Badge, Button, Card, cx, ErrorBox, inputCls, Label, PageHeader, Select, Spinner, Tabs, useAsync, useToast } from "../components/ui";
 import { fmtCell, fmtNumber, timeAgo, TYPE_ICON } from "../lib/format";
 import { useWs } from "./WorkspaceLayout";
@@ -11,6 +11,7 @@ const TYPES: DataType[] = ["text", "integer", "decimal", "date", "datetime", "bo
 export default function DatasetPage() {
   const { dsId } = useParams();
   const { ws, base, canEdit, reloadModel } = useWs();
+  const toast = useToast();
   const q = useAsync(() => api.get<Dataset>(`/workspaces/${ws.id}/datasets/${dsId}`), [ws.id, dsId]);
   const [tab, setTab] = useState("data");
   const ds = q.data;
@@ -19,6 +20,8 @@ export default function DatasetPage() {
     else q.reload();
     reloadModel();
   };
+  // an export cut at the server's row cap says so (2 Dec 2026 review)
+  const warnCut = (cut: { rowLimit: number } | null) => { const note = truncatedNote(cut); if (note) toast("info", note); };
   if (q.error) return <ErrorBox error={q.error} />;
   if (!ds) return <Spinner />;
   const warnings = ds.quality?.warnings || [];
@@ -28,8 +31,8 @@ export default function DatasetPage() {
       <PageHeader title={<span className="flex items-center gap-2">{ds.name} <Badge tone={ds.kind === "file" ? "slate" : "violet"}>{ds.kind.replace("_", " ")}</Badge></span>}
         subtitle={`${ds.row_count.toLocaleString("en-IN")} rows · ${ds.columns.length} columns · table "${ds.slug}" · refreshed ${timeAgo(ds.last_refreshed_at)}`}
         actions={<>
-          <Button size="sm" onClick={() => api.download(`/workspaces/${ws.id}/datasets/${ds.id}/export?format=csv`, undefined, `${ds.slug}.csv`)}><Download className="h-3.5 w-3.5" /> CSV</Button>
-          <Button size="sm" onClick={() => api.download(`/workspaces/${ws.id}/datasets/${ds.id}/export?format=xlsx`, undefined, `${ds.slug}.xlsx`)}><Download className="h-3.5 w-3.5" /> Excel</Button>
+          <Button size="sm" onClick={() => api.download(`/workspaces/${ws.id}/datasets/${ds.id}/export?format=csv`, undefined, `${ds.slug}.csv`).then(warnCut).catch((e) => toast("error", e.message))}><Download className="h-3.5 w-3.5" /> CSV</Button>
+          <Button size="sm" onClick={() => api.download(`/workspaces/${ws.id}/datasets/${ds.id}/export?format=xlsx`, undefined, `${ds.slug}.xlsx`).then(warnCut).catch((e) => toast("error", e.message))}><Download className="h-3.5 w-3.5" /> Excel</Button>
         </>} />
       <Tabs value={tab} onChange={setTab} tabs={[
         { id: "data", label: "Data" }, { id: "columns", label: "Columns" },

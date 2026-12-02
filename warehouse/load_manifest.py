@@ -3,7 +3,7 @@ Loads every file listed in an exports MANIFEST.tsv, in a safe order, through the
 
     python load_manifest.py <exports_dir> [--dry-run] [--only SOURCE ...]
 
-Order: product master, then transactional files (oldest period first, so re-exports win), PO state exports,
+Order: product master, then transactional files (in the order received = manifest row order, so re-exports win), PO state exports,
 stock snapshots, dispatch, platform sell-out. Snapshot / state / master rows must carry their as-of date in the
 manifest. A file already loaded (same bytes) is skipped by the loader itself. The run stops at the first rejected file.
 Use DW_DATABASE to load into another database (e.g. a trial copy).
@@ -11,10 +11,11 @@ Use DW_DATABASE to load into another database (e.g. a trial copy).
 from __future__ import annotations
 
 import argparse
-import csv
 import subprocess
 import sys
 from pathlib import Path
+
+from loader.manifest_order import load_order, loadable, read_manifest
 
 HERE = Path(__file__).resolve().parent
 ORDER = ["PRODUCT_MASTER", "PRODUCT_RANGE", "ERP_ITEM_MASTER", "ERP_PRODUCT_MASTER_LIST", "ERP_RETAIL_SALES", "ERP_DOMESTIC_SALES", "ERP_RETAIL_RETURN", "ERP_DOMESTIC_RETURN",
@@ -31,10 +32,10 @@ def main(argv=None) -> int:
     ap.add_argument("exports", type=Path); ap.add_argument("--dry-run", action="store_true")
     ap.add_argument("--only", nargs="*"); ap.add_argument("--loaded-by", default="load_manifest")
     a = ap.parse_args(argv)
-    rows = list(csv.DictReader(open(a.exports / "MANIFEST.tsv", encoding="utf-8"), delimiter="\t"))
-    rows = [r for r in rows if r["source"] in ORDER and not r["file"].startswith("_originals/")   # as received, not loadable
-            and (not a.only or r["source"] in a.only)]
-    rows.sort(key=lambda r: (ORDER.index(r["source"]), r["as_of"] or "", r["file"]))
+    # 2 Dec 2026 review: a source's files load in the order they were received (manifest row order; snapshot / state /
+    # master by as_of first), not by path text, so batch ids follow download order and the newest file wins in staging.
+    # reconcile.py takes its "latest file" from the same helper.
+    rows = [r for r in load_order(loadable(read_manifest(a.exports)), ORDER) if not a.only or r["source"] in a.only]
     for r in rows:
         cmd = [sys.executable, str(HERE / "dw.py"), "loader", "load", r["source"], str((a.exports / r["file"]).resolve()),
                "--loaded-by", a.loaded_by]

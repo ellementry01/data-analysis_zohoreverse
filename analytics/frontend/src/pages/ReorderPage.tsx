@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { ArrowLeft, Download, LayoutDashboard, List, PackageCheck, Search, SlidersHorizontal } from "lucide-react";
-import { api, currentUser } from "../api/client";
+import { api } from "../api/client";
 import { EChart } from "../components/Chart";
 import { Badge, Button, Card, cx, Empty, ErrorBox, inputCls, Modal, PageHeader, Spinner, Tabs, useAsync, useToast } from "../components/ui";
 import { fmtNumber } from "../lib/format";
@@ -74,10 +74,8 @@ export default function ReorderPage() {
 
   const exportCsv = async () => {
     try {
-      const res = await fetch(`/api/workspaces/${ws.id}/reorder/export.csv`, { headers: { "X-User-Email": currentUser() } });
-      if (!res.ok) throw new Error(`Export failed (${res.status})`);
-      const url = URL.createObjectURL(await res.blob());
-      const a = document.createElement("a"); a.href = url; a.download = "reorder-list.csv"; a.click(); URL.revokeObjectURL(url);
+      // api.download sends an ended session to sign-in, like the other API calls
+      await api.download(`/workspaces/${ws.id}/reorder/export.csv`, undefined, "reorder-list.csv");
     } catch (e: any) { toast("error", e.message || "Export failed"); }
   };
 

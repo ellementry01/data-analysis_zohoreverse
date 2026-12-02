@@ -26,6 +26,7 @@ import sys
 from pathlib import Path
 
 from loader import normalise_amazon_seller_returns as sr
+from loader.readers import glob_nocase
 
 FBA_RETURNS = ["return-date", "order-id", "sku", "asin", "fnsku", "product-name", "quantity", "fulfillment-center-id",
                "detailed-disposition", "reason", "license-plate-number", "customer-comments"]
@@ -58,8 +59,13 @@ def _text(path: Path) -> str:
         return data.decode("cp1252")
 
 
-def read_tsv(path: Path, expected: list[str]) -> list[list[str]]:
-    rows = list(csv.reader(_text(path).splitlines(), delimiter="\t"))
+def read_tsv(path: Path, expected: list[str], quoted: bool = False) -> list[list[str]]:
+    """quoted=False (returns, inventory): Amazon writes the values as they are, so '"' is an ordinary character (item
+    names carry inch marks, and one may start with '"'). quoted=True (the ledger): Amazon wraps every value in '"'.
+    2 Dec 2026 review B4: the unquoted reports were read with quote handling, so a value starting with '"' swallowed
+    the tabs after it and broke the day's file."""
+    rows = list(csv.reader(_text(path).splitlines(), delimiter="\t",
+                           quoting=csv.QUOTE_MINIMAL if quoted else csv.QUOTE_NONE))
     if not rows:
         return []
     header = [h.strip() for h in rows[0]]
@@ -91,7 +97,7 @@ def convert(prefix: str, path: Path) -> tuple[list[str], list[list[str]]]:
             return sr.HEADERS, sr.read_report(path)
         except sr.LayoutError as e:
             raise LayoutError(str(e)) from None
-    rows = read_tsv(path, expected)
+    rows = read_tsv(path, expected, quoted=prefix == "AMAZON_FBA_LEDGER")
     if prefix == "AMAZON_FBA_LEDGER":
         for n, r in enumerate(rows, start=2):
             r[0] = _us_date(r[0], f"row {n}")
@@ -136,7 +142,7 @@ def main(argv=None) -> int:
     ap.add_argument("--log", type=Path)
     a = ap.parse_args(argv)
     lines, bad = [], 0
-    for f in sorted(a.raw_dir.glob("AMAZON_*.tsv")):
+    for f in glob_nocase(a.raw_dir, "AMAZON_*.tsv"):                 # 2 Dec 2026 review: .TSV too on Linux
         try:
             line = convert_file(f, a.out_dir)
         except LayoutError as e:

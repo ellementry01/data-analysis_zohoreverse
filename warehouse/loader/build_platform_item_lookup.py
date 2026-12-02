@@ -14,7 +14,6 @@ from __future__ import annotations
 
 import argparse
 import csv
-import glob
 import os
 import re
 import sys
@@ -22,6 +21,8 @@ from collections import defaultdict
 from pathlib import Path
 
 from openpyxl import load_workbook
+
+from loader.readers import glob_nocase
 
 HERE = Path(__file__).parent
 LOOKUP = HERE / "lookups" / "platform_item_sku.csv"
@@ -40,7 +41,7 @@ def read_lookup(path: Path = LOOKUP) -> dict[tuple[str, str], dict]:
 def labelled(exports: Path) -> dict[tuple[str, str], set[str]]:
     out = defaultdict(set)
     for platform, (source, item_h, sku_h) in LABELLED.items():
-        for p in sorted(glob.glob(str(exports / "sellout" / f"{source}__*.xlsx"))):
+        for p in glob_nocase(exports / "sellout", f"{source}__*.xlsx"):     # 2 Dec 2026 review: .XLSX too on Linux
             wb = load_workbook(p, read_only=True)
             rows = wb.active.iter_rows(values_only=True)
             head = [None if h is None else str(h).strip() for h in next(rows)]
@@ -56,7 +57,7 @@ def portal_eans(portal_dir: Path | None) -> dict[tuple[str, str], str]:
     """Blinkit item id -> barcode, from PartnersBiz bulk PO files (column 'upc')."""
     out = {}
     if portal_dir:
-        for p in sorted(portal_dir.glob("*.csv")):
+        for p in glob_nocase(portal_dir, "*.csv"):                          # 2 Dec 2026 review: .CSV too on Linux
             with open(p, encoding="utf-8-sig", newline="") as f:
                 r = csv.DictReader(f)
                 if r.fieldnames and {"item_id", "upc", "po_number"} <= set(r.fieldnames):

@@ -34,20 +34,31 @@ export default function AskPage() {
   const activeDomain = domainOn ? domain : null;
   const endRef = useRef<HTMLDivElement>(null);
   const asked = useRef(false);
+  // Which conversation is on screen: bumped on every switch. A conversation load or an answer that arrives
+  // after the user moved on is ignored, so one conversation's messages never show under another.
+  const view = useRef(0);
 
   useEffect(() => {
+    const mine = ++view.current;
+    setBusy(false);
+    setLive([]);
     if (!convId) {
       setMsgs([]);
       setConv(null);
       if (!loc.state?.domain) setDomain(null);
       return;
     }
+    // show the new conversation at once (keep the messages if it is the one an answer just created), so a
+    // question typed while it loads goes to this conversation, not the previous one
+    if (Number(convId) !== conv) setMsgs([]);
+    setConv(Number(convId));
     api.get<{ messages: Msg[]; scope_type?: string }>(`/workspaces/${ws.id}/conversations/${convId}`).then((c) => {
+      if (view.current !== mine) return;
       setMsgs(c.messages);
       setConv(Number(convId));
       const d = (c.scope_type || "").startsWith("domain:") ? (c.scope_type!.split(":")[1] as Domain) : null;
       setDomain(d);
-    }).catch((e) => toast("error", e.message));
+    }).catch((e) => { if (view.current === mine) toast("error", e.message); });
   }, [convId, ws.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
@@ -56,10 +67,13 @@ export default function AskPage() {
 
   const ask = async (question: string) => {
     if (!question.trim() || busy) return;
+    const mine = view.current;
+    const current = () => view.current === mine;
     setInput("");
     setMsgs((m) => [...m, { role: "user", content: question }]);
     setBusy(true);
     const done = (a: Answer) => {
+      if (!current()) { convs.reload(); return; } // the user switched conversation meanwhile; it is saved in its own thread
       setMsgs((m) => [...m, { id: a.message_id, role: "assistant", content: a.text, payload: a }]);
       if (!conv && a.conversation_id) {
         setConv(a.conversation_id);
@@ -74,6 +88,7 @@ export default function AskPage() {
         let answered = false;
         let failure: string | null = null;
         await api.stream(`/workspaces/${ws.id}/assistant/ask/stream`, { question, conversation_id: conv, engine, domain: activeDomain }, (e) => {
+          if (!current() && e.type !== "answer" && e.type !== "error") return;
           if (e.type === "step") setLive((s) => [...s, { n: e.n, tool: e.tool, label: e.label }]);
           else if (e.type === "step_done") setLive((s) => s.map((x) => (x.n === e.n ? { ...x, ok: e.ok, label: e.label, row_count: e.rows } : x)));
           else if (e.type === "checking") setLive((s) => [...s, { n: 99, tool: "check", label: e.label }]);
@@ -86,10 +101,12 @@ export default function AskPage() {
         done(await api.post<Answer>(`/workspaces/${ws.id}/assistant/ask`, { question, conversation_id: conv, engine, domain: activeDomain }));
       }
     } catch (e: any) {
-      setMsgs((m) => [...m, { role: "assistant", content: e.message, payload: { type: "error", text: e.message } }]);
+      if (current()) setMsgs((m) => [...m, { role: "assistant", content: e.message, payload: { type: "error", text: e.message } }]);
     } finally {
-      setBusy(false);
-      setLive([]);
+      if (current()) {
+        setBusy(false);
+        setLive([]);
+      }
     }
   };
 
@@ -173,7 +190,8 @@ export default function AskPage() {
                 {(proposals.data || []).length > 2 && <Link to={`${base}/memory`} className="inline-flex items-center gap-1 text-xs text-violet-700 hover:underline"><Brain className="h-3 w-3" /> {(proposals.data || []).length - 2} more suggestions on the Memory page</Link>}
               </div>
             )}
-            {msgs.map((m, i) => <ChatMessage key={i} m={m} onAsk={ask} wsId={ws.id} base={base} onFeedback={(f) => rate(i, m, f)} />)}
+            {/* keyed by conversation: a chart type picked in one conversation is not carried into another */}
+            {msgs.map((m, i) => <ChatMessage key={`${conv ?? "new"}:${i}`} m={m} onAsk={ask} wsId={ws.id} base={base} onFeedback={(f) => rate(i, m, f)} />)}
             {busy && (
               <div className="py-3 text-sm text-slate-500">
                 <div className="flex items-center gap-2"><Bot className="h-5 w-5 text-brand-500" /> <Spinner label={live.length ? "Working it out…" : "Analysing…"} /></div>

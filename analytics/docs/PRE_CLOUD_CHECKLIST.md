@@ -95,8 +95,19 @@ Kept on purpose: `update_dashboard_widgets.py` (the only way to edit the Stock a
 - [ ] Run `/simplify` on the parts kept, then the tests for each part changed.
 
 ## Phase 3: bugs and tests
+**2 Dec:**
+- The code review of every area is done. The results are in [`CODE_REVIEW_2026-12-02.md`](CODE_REVIEW_2026-12-02.md):
+  - Batch A: 17 items (wrong numbers or blocks the server);
+  - Batch B: 18 items (safety and robustness);
+  - Batch C: minor.
+- `expand-data-sync`: 7 issues, all fixed and tested (45 tests pass).
+- Jaipur C-Scheme closed: on live since 2 Dec 16:27.
+- **Batch live run done, 2 Dec ~16:45:** the full tests passed, then backup, trial, live, reconcile 31/31, app re-sync, and 105 widgets with 0 problems. Batches A, B and C are on live. Not committed yet. See HANDOFF_2026-12-02 'LATEST'.
+- **Batch A: all 17 fixed** (tests pass, SQL tested on trial). Not committed and not on live yet; it goes out with the batch live run.
+- **Batch B: 15 fixed, 3 not a bug after checking (B8, B9, B12).** Tests pass, and the SQL was tested on trial. Not committed and not on live yet.
+- **Batch C: all fixed, plus the 4 Batch B leftovers.** Tests pass. Not committed and not on live yet.
 **Known bugs to fix:**
-- [ ] `run_daily.ps1`: the status line names only the last problem.
+- [x] `run_daily.ps1`: the status line names only the last problem. It now lists every problem (fixed with the 7 sync issues).
 - [ ] Fix any bugs the Phase 2 finders or the `/code-review` runs below turn up.
 
 **Code review:**
@@ -127,6 +138,22 @@ Kept on purpose: `update_dashboard_widgets.py` (the only way to edit the Stock a
 - [ ] Confirm the Gmail OAuth consent screen is set to **Internal**.
 - [ ] Decide which customer data goes to the server (see Phase 5).
 
+### Secrets inventory (2 Dec; names and places only, no values)
+| Secret | Used by | Kept today (laptop) | Who renews it | On the server |
+|---|---|---|---|---|
+| `ANTHROPIC_API_KEY` | App: Ask AI and the assistants | `analytics/.env`, `analytics/backend/.env` (plain text, inside OneDrive) | Owner (Anthropic console) | Vault or a root-only env file |
+| `ELLEMENTRY_CONN_*` (warehouse read-only connection), `READONLY_DATABASE_URL`, `DATABASE_URL` | App → warehouse and the app's own database | the same `.env` files | Us (database passwords) | Vault; new passwords on the server |
+| `POSTGRES_PASSWORD` | Docker app database | `analytics/.env` | Us | Vault |
+| `ELLEMENTRY_SECRET_KEY`, `ELLEMENTRY_API_TOKEN`, `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` | App sign-in and sessions (needed once sign-in is on) | Not set yet | Owner (Google Cloud) and us | Vault |
+| PostgreSQL `postgres` password | Daily job, `dw.py` | `%APPDATA%\postgresql\pgpass.conf` | Us | Server-only `.pgpass` (chmod 600), or Vault |
+| Expand sign-in, main (server5) | Daily download | `%LOCALAPPDATA%\expand-sync\creds.xml` (Windows DPAPI) | Owner | Vault (Windows DPAPI doesn't exist on Linux) |
+| Expand sign-in, franchise (server10) | Daily download | `...\franchise.xml` (DPAPI) | Owner | Vault |
+| Amazon SP-API client id, secret and refresh token | Daily download | `...\amazon.xml` (DPAPI); the secret expires at least every 180 days | Owner (Seller Central) | Vault, with a renewal reminder |
+| Gmail OAuth client and refresh token (code mailbox), Blinkit / Instamart sign-in addresses | Automatic portal sign-in | `...\mailcode.xml` (DPAPI) | Owner (Google) | Vault |
+| Saved portal sessions (cookies) | Blinkit / Instamart downloads | `...\expand-sync\profiles\*.signin.json` | Renewed automatically by the emailed code | Server-only folder (chmod 700) |
+
+Found: the two `.env` files hold real keys in plain text inside the OneDrive folder, so OneDrive copies them to the cloud. `.gitignore` keeps them out of git. Move them out of OneDrive, or into Vault on the server.
+
 ## Phase 5: make it run on Linux
 | Piece | Today (Windows) | On the server |
 |---|---|---|
@@ -145,6 +172,7 @@ Kept on purpose: `update_dashboard_widgets.py` (the only way to edit the Stock a
   - restore the app database (`ellementry_analytics_*.dump`) into the Docker volume;
   - run the backend tests inside the container;
   - open every dashboard and run the widget check.
+| Python | 3.12.10 on the laptop (all three virtual environments) | **Install Python 3.12** (code review A13). Build the virtual environments from the pinned `requirements.txt` files. |
 | Timezone | IST on the laptop | Set the server to Asia/Kolkata; the 07:07 run depends on it |
 | Exports folder | `exports/` on OneDrive | A data folder on the server, plus a rule for how long raw files are kept (~65 MB a day) |
 

@@ -28,6 +28,13 @@ class DS:
     default_date: str | None
     row_count: int
     description: str = ""
+    # Columns the person hid ("hidden" in the data model). Hiding is for display and selection only: they are left out
+    # of `columns` (so they can't be picked, shown or offered to the AI), but metric definitions and business rules
+    # keep using them through rule_columns() (2 Dec 2026 review, B2).
+    hidden_columns: dict[str, Col] = field(default_factory=dict)
+
+    def rule_columns(self) -> dict[str, Col]:
+        return {**self.hidden_columns, **self.columns}
 
     def date_columns(self) -> list[str]:
         return [c.name for c in self.columns.values() if c.type in ("date", "datetime")]
@@ -40,6 +47,7 @@ class Edge:
     to_ds: int
     to_col: str
     id: int = 0
+    unique: bool = True   # False when the last load found duplicates in to_col (2 Dec 2026 review)
 
 
 @dataclass
@@ -109,8 +117,9 @@ def load_catalog(db: Session, workspace: m.Workspace) -> Catalog:
         if d.id in hidden:
             continue
         cols = {c.name: Col(c.name, c.display_name, c.data_type, c.is_derived, c.description) for c in d.columns if not c.hidden}
-        datasets[d.id] = DS(d.id, d.slug, d.name, d.kind, cols, d.default_date_column, d.row_count, d.description)
-    edges = [Edge(r.from_dataset_id, r.from_column, r.to_dataset_id, r.to_column, r.id)
+        hidden_cols = {c.name: Col(c.name, c.display_name, c.data_type, c.is_derived, c.description) for c in d.columns if c.hidden}
+        datasets[d.id] = DS(d.id, d.slug, d.name, d.kind, cols, d.default_date_column, d.row_count, d.description, hidden_cols)
+    edges = [Edge(r.from_dataset_id, r.from_column, r.to_dataset_id, r.to_column, r.id, r.cardinality != "many_to_many")
              for r in db.query(m.Relationship).filter_by(workspace_id=workspace.id).all()
              if r.from_dataset_id not in hidden and r.to_dataset_id not in hidden]
     metrics = {x.name: x for x in db.query(m.Metric).filter_by(workspace_id=workspace.id).all()

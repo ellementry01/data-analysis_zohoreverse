@@ -84,13 +84,7 @@ def load_file(source: str, path: Path, *, as_of: dt.date | None = None, loaded_b
                                 "A state export cannot contain the future: check the date the export was taken.")
     except Exception as e:
         if not dry_run:                      # audit every rejected file, not only DB failures
-            c = conn or connect()
-            try:
-                _check_source_registered(c, source)
-                _record_failure(c, source, path, digest, None, as_of, who, e)
-            finally:
-                if conn is None:
-                    c.close()
+            _audit_rejection(conn, source, path, digest, as_of, who, e)
         raise
 
     outcome = Outcome(None, source, sheet, parsed.rows_read, len(parsed.records),
@@ -123,6 +117,36 @@ def load_file(source: str, path: Path, *, as_of: dt.date | None = None, loaded_b
     finally:
         if own:
             conn.close()
+
+
+def _audit_rejection(conn, source, path, digest, as_of, who, err):
+    """Records a rejected file as FAILED. 2 Dec 2026 review (Batch C): this used to replace the real error: an
+    unregistered source showed only "not registered", and a database that could not be reached showed only the
+    connection error. The real reason is now kept: an unregistered source is still REFUSED, with the file's own error
+    in the message and chained; any other audit failure leaves the original error to be raised, with a note."""
+    try:
+        c = conn or connect()
+    except Exception as audit_err:
+        _note(err, f"(the rejection could not be recorded: {type(audit_err).__name__}: {audit_err})")
+        return
+    try:
+        try:
+            _check_source_registered(c, source)
+        except LoadRefused as refused:
+            raise LoadRefused(f"{refused}; the file was also rejected: {type(err).__name__}: {err}") from err
+        _record_failure(c, source, path, digest, None, as_of, who, err)
+    except LoadRefused:
+        raise
+    except Exception as audit_err:
+        _note(err, f"(the rejection could not be recorded: {type(audit_err).__name__}: {audit_err})")
+    finally:
+        if conn is None:
+            c.close()
+
+
+def _note(err, text):
+    if hasattr(err, "add_note"):
+        err.add_note(text)
 
 
 def _check_source_registered(conn, source):

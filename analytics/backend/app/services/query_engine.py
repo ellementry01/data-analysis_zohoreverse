@@ -74,6 +74,19 @@ class Compiled:
     date_range: tuple[date, date] | None
     measures: list[MeasureDef]
     time_columns: list[tuple[str, str]] = field(default_factory=list)  # (dataset slug, column) the date range filters on
+    # 2 Dec 2026 review: the row cap the SQL was built for (it fetches limit + 1 when the cap, not the user's own
+    # top-N, may cut rows, so the executor can report truncated), and whether the SQL orders newest first so the cap
+    # keeps the latest periods; sort_rows() puts such rows back in ascending time order.
+    limit: int = 0
+    newest_first_cols: list[int] = field(default_factory=list)
+
+    def sort_rows(self, rows: list[list]) -> list[list]:
+        if not self.newest_first_cols:
+            return rows
+        idx = self.newest_first_cols
+        rows = list(reversed(rows))
+        rows.sort(key=lambda r: tuple((r[i] is None, "" if r[i] is None else str(r[i])) for i in idx))  # ASC NULLS LAST
+        return rows
 
 
 # ----------------------------------------------------------------------------------------------- helpers
@@ -97,6 +110,16 @@ def _wrap_aggs_with_filter(agg_sql: str, cond: str) -> str:
         return node
 
     return tree.transform(tf, copy=True).sql(dialect="postgres")
+
+
+def _guard_division(sql: str) -> str:
+    """Every divisor becomes NULLIF(divisor, 0): a period with no orders gives an empty ratio, not a failed query
+    (2 Dec 2026 review)."""
+    tree = sqlglot.parse_one(sql, read="postgres")
+    for node in list(tree.find_all(exp.Div, exp.Mod)):
+        if not isinstance(node.expression, exp.Nullif):
+            node.set("expression", exp.Nullif(this=node.expression.copy(), expression=exp.Literal.number(0)))
+    return tree.sql(dialect="postgres")
 
 
 def _grain_expr(col_sql: str, grain: str | None, ctype: str) -> str:
@@ -145,7 +168,7 @@ def _expand_measure(cat: Catalog, ms: Measure, used: set[str], out: list[Measure
         if not base:
             raise QueryError(f"Metric '{mt.name}' points to a dataset that no longer exists")
         try:
-            agg = validate_expression(mt.expression, set(base.columns), allow_aggregates=True)
+            agg = validate_expression(mt.expression, set(base.rule_columns()), allow_aggregates=True)
         except ExpressionError as e:
             raise QueryError(f"Metric '{mt.name}': {e}") from e
         alias = ms.alias or _alias(mt.name, used)
@@ -208,36 +231,45 @@ class _FactBuilder:
                     f"LEFT JOIN {q(self.cat.schema)}.{q(tgt.slug)} {alias} ON {prev}.{q(e.from_col)} = {alias}.{q(e.to_col)}"
                 )
                 self.joins[e.to_ds] = alias
+                if not e.unique:   # 2 Dec 2026 review: the lookup gained duplicates after the relationship was made
+                    note = (f"'{e.to_col}' in {tgt.name} has duplicate values (found at its last refresh), so figures "
+                            f"joined through it may be counted more than once; remove the duplicates or change the relationship")
+                    if note not in self.warnings:
+                        self.warnings.append(note)
             prev = self.joins[e.to_ds]
         return self.joins[ds_id]
 
-    def resolve(self, ref: str) -> tuple[str, Col] | None:
+    def resolve(self, ref: str, warn: bool = True) -> tuple[str, Col] | None:
         """Column SQL for this fact, or None if the field cannot be related to it."""
         ds, col = self.cat.resolve_field(ref)
         if ds.id in self.paths:
             return f"{self._join_to(ds.id)}.{q(col.name)}", col
-        if col.name in self.base.columns:  # conformed by name
+        if col.name in self.base.columns:  # conformed by name (blends of several facts rely on this)
+            if warn:   # 2 Dec 2026 review: say which column stood in for the unrelated one
+                note = (f"'{col.label}' from {ds.name} is not related to {self.base.name}; "
+                        f"{self.base.name}'s own '{self.base.columns[col.name].label}' column was used instead")
+                if note not in self.warnings:
+                    self.warnings.append(note)
             return f"b.{q(col.name)}", self.base.columns[col.name]
-        for ds_id in self.paths:
-            other = self.cat.datasets[ds_id]
-            if col.name in other.columns and ds_id != self.base.id:
-                return f"{self._join_to(ds_id)}.{q(col.name)}", other.columns[col.name]
+        # 2 Dec 2026 review: no fallback to a same-named column of any other reachable dataset - that silently
+        # grouped or filtered by an unrelated column.
         return None
 
     def time_column(self, md: MeasureDef | None, spec: QuerySpec) -> tuple[str, Col] | None:
-        if md and md.time_col and md.time_col in self.base.columns:
-            return f"b.{q(md.time_col)}", self.base.columns[md.time_col]
+        rule_cols = self.base.rule_columns()   # a hidden column still drives the metric's dates (B2)
+        if md and md.time_col and md.time_col in rule_cols:
+            return f"b.{q(md.time_col)}", rule_cols[md.time_col]
         if spec.time_field:
             try:
-                r = self.resolve(spec.time_field)
+                r = self.resolve(spec.time_field, warn=False)
             except KeyError:
                 r = None
             if r and r[1].type in ("date", "datetime"):
                 ds, _ = self.cat.resolve_field(spec.time_field)
                 if ds.id in self.paths:
                     return r
-        if self.base.default_date and self.base.default_date in self.base.columns:
-            return f"b.{q(self.base.default_date)}", self.base.columns[self.base.default_date]
+        if self.base.default_date and self.base.default_date in rule_cols:
+            return f"b.{q(self.base.default_date)}", rule_cols[self.base.default_date]
         dates = self.base.date_columns()
         if dates:
             return f"b.{q(dates[0])}", self.base.columns[dates[0]]
@@ -276,12 +308,18 @@ def _build_fact_cte(cat: Catalog, spec: QuerySpec, base: DS, mds: list[MeasureDe
         dim_sql.append((_grain_expr(r[0], d.grain, r[1].type), alias))
 
     where = []
+    # 2 Dec 2026 review, B2: business rules and metric filters use hidden columns too (hiding is for display only)
+    rule_cols = base.rule_columns()
     if spec.apply_rules:
         for rule in cat.rules.get(base.id, []):
             for f in rule.filters or []:
-                c = base.columns.get(f.get("column"))
+                c = rule_cols.get(f.get("column"))
                 if c:
                     where.append(fb.condition(f"b.{q(c.name)}", c, f))
+                else:   # the column was deleted or renamed: say so rather than silently dropping the rule
+                    note = f"Business rule '{rule.name}' on {base.name} was not applied: column '{f.get('column')}' no longer exists"
+                    if note not in warnings:
+                        warnings.append(note)
     for f in spec.filters:
         try:
             r = fb.resolve(f.field)
@@ -307,7 +345,7 @@ def _build_fact_cte(cat: Catalog, spec: QuerySpec, base: DS, mds: list[MeasureDe
         if md.filters:
             conds = []
             for f in md.filters:
-                c = base.columns.get(f.get("column"))
+                c = rule_cols.get(f.get("column"))
                 if not c:
                     raise QueryError(f"Metric '{md.label}' filters on unknown column '{f.get('column')}'")
                 conds.append(fb.condition(f"{'s' if semi else 'b'}.{q(c.name)}", c, f))
@@ -376,11 +414,12 @@ def compile_query(cat: Catalog, spec: QuerySpec, today: date | None = None, max_
     date_range = resolve_date_range(spec.time_range, today) if spec.time_range else None
     time_cols: list[tuple[str, str]] = []
 
-    # group physical measures by fact (semi-additive measures get their own CTE)
+    # group physical measures by fact (semi-additive measures get their own CTE). 2 Dec 2026 review: the time column
+    # is part of the key for every metric, since a CTE filters and groups by its first metric's date column only.
     groups: dict[tuple, list[MeasureDef]] = {}
     for md in mdefs:
         if md.formula is None:
-            groups.setdefault((md.base.id, md.semi_additive, md.time_col if md.semi_additive else None), []).append(md)
+            groups.setdefault((md.base.id, md.semi_additive, md.time_col), []).append(md)
     ctes, cte_of = [], {}
     for i, ((ds_id, _, _), mds) in enumerate(groups.items()):
         sql = _build_fact_cte(cat, spec, cat.datasets[ds_id], mds, dims, params, warnings, i, date_range, time_cols)
@@ -399,7 +438,7 @@ def compile_query(cat: Catalog, spec: QuerySpec, today: date | None = None, max_
         f = md.formula
         for a in re.findall(r"__([a-z_][a-z0-9_]*)__", f):
             f = f.replace(f"__{a}__", f"CAST({measure_sql(next(x for x in mdefs if x.alias == a))} AS NUMERIC)")
-        return f"({f})"
+        return f"({_guard_division(f)})"
 
     visible = [md for md in requested if not md.hidden] or []
     select_parts = []
@@ -433,15 +472,25 @@ def compile_query(cat: Catalog, spec: QuerySpec, today: date | None = None, max_
         if s.field not in valid:
             raise QueryError(f"Cannot sort by unknown column '{s.field}'")
         order.append(f"{q(s.field)} {s.dir.upper()} NULLS LAST")
+    newest_first: list[int] = []
     if not order:
         time_dims = [c.name for c in out_cols if c.role == "dimension" and c.type in ("date", "datetime")]
-        if time_dims:
+        if time_dims and not spec.limit:
+            # 2 Dec 2026 review: ascending + LIMIT cut the newest periods; order newest first so the cap keeps them,
+            # and Compiled.sort_rows() restores ascending order after the fetch.
+            order = [f"{q(a)} DESC NULLS LAST" for a in time_dims]
+            names = [c.name for c in out_cols]
+            newest_first = [names.index(a) for a in time_dims]
+        elif time_dims:
             order = [f"{q(a)} ASC" for a in time_dims]
         elif visible and dims:
             order = [f"{q(visible[0].alias)} DESC NULLS LAST"]
         elif dims:
             order = [f"{q(dim_aliases[0])} ASC"]
     limit = min(spec.limit or DEFAULT_LIMIT, max_rows)
+    # 2 Dec 2026 review: one extra row tells the executor the cap cut rows (truncated); a user's own top-N within the
+    # cap is not "truncated", so it gets its exact LIMIT.
+    capped = not spec.limit or spec.limit > max_rows
 
     with_sql = "WITH " + ", ".join(f"{n} AS ({s})" for n, s in ctes)
     sql = f"{with_sql} SELECT * FROM (SELECT {', '.join(select_parts)} FROM {from_sql}) r"
@@ -449,5 +498,6 @@ def compile_query(cat: Catalog, spec: QuerySpec, today: date | None = None, max_
         sql += " WHERE NOT (" + " AND ".join(f"r.{q(md.alias)} IS NULL" for md in visible) + ")"
     if order:
         sql += " ORDER BY " + ", ".join(order)
-    sql += f" LIMIT {int(limit)}"
-    return Compiled(sql, params, out_cols, warnings, date_range, mdefs, time_cols)
+    sql += f" LIMIT {int(limit) + (1 if capped else 0)}"
+    return Compiled(sql, params, out_cols, warnings, date_range, mdefs, time_cols, limit=int(limit),
+                    newest_first_cols=newest_first)

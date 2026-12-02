@@ -22,6 +22,8 @@ import datetime as dt
 import sys
 from pathlib import Path
 
+from loader.readers import glob_nocase
+
 HEADERS = ["Order ID", "Order date", "Return request date", "Return request status", "Amazon RMA ID", "Seller RMA ID",
            "Label type", "Label cost", "Currency code", "Return carrier", "Tracking ID", "Label to be paid by",
            "A-to-z claim", "Is prime", "ASIN", "Merchant SKU", "Item Name", "Return quantity", "Return reason", "In policy",
@@ -52,7 +54,8 @@ def read_report(path: Path) -> list[list[str]]:
         text = data.decode("utf-8-sig")
     except UnicodeDecodeError:              # Seller Central writes these reports in Windows-1252 (e.g. a dash in an item name)
         text = data.decode("cp1252")
-    rows = list(csv.reader(text.splitlines(), delimiter="\t"))
+    # The report is not quoted: '"' is part of the value (item names carry inch marks). 2 Dec 2026 review B4.
+    rows = list(csv.reader(text.splitlines(), delimiter="\t", quoting=csv.QUOTE_NONE))
     if not rows:
         raise LayoutError(f"{path.name}: empty file")
     header = [API_HEADERS.get(h.strip(), h.strip()) for h in rows[0]]
@@ -94,7 +97,7 @@ def main(argv=None) -> int:
     *inputs, out = a.inputs
     paths: list[Path] = []
     for p in inputs:
-        paths += sorted(p.glob("*.tsv")) if p.is_dir() else [p]
+        paths += glob_nocase(p, "*.tsv") if p.is_dir() else [p]       # 2 Dec 2026 review: .TSV too on Linux
     if not paths or out.suffix.lower() != ".csv":
         print("usage: <folder or .tsv files...> <out.csv>", file=sys.stderr); return 2
     try:

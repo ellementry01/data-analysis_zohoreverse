@@ -7,6 +7,7 @@ passwords are never persisted, and never returned by the API. PostgreSQL also ho
 """
 from __future__ import annotations
 
+import logging
 import os
 import re
 from datetime import datetime, timezone
@@ -20,6 +21,14 @@ from sqlalchemy.orm import Session
 from .. import models as m
 
 MAX_IMPORT_ROWS = 2_000_000
+log = logging.getLogger(__name__)
+
+
+def cap_note(df) -> str | None:
+    """The warning for a table read_table cut at MAX_IMPORT_ROWS, or None (2 Dec 2026 review, B3)."""
+    cap = df.attrs.get("truncated_at") if df is not None else None
+    return (f"Only the first {cap:,} rows were imported: the source table has more, and imports stop at {cap:,} rows"
+            if cap else None)
 
 
 class ConnectorError(ValueError):
@@ -137,9 +146,15 @@ class BaseConnector:
             ref = (prep.quote_schema(schema) + "." if schema else "") + prep.quote(table)
             sql = f"SELECT * FROM {ref}"
             lim = min(limit or MAX_IMPORT_ROWS, MAX_IMPORT_ROWS)
+            capped = limit is None or limit > MAX_IMPORT_ROWS   # a full read: fetch one row more to see the cap was hit
             with eng.connect() as conn:
                 self.begin_readonly(conn)
-                return pd.read_sql(text(f"SELECT * FROM ({sql}) t LIMIT {int(lim)}"), conn)
+                df = pd.read_sql(text(f"SELECT * FROM ({sql}) t LIMIT {int(lim) + (1 if capped else 0)}"), conn)
+            if capped and len(df) > lim:
+                df = df.iloc[:lim].copy()
+                df.attrs["truncated_at"] = int(lim)
+                log.warning("Table %s has more than %s rows; only the first %s were read", ref, f"{lim:,}", f"{lim:,}")
+            return df
         finally:
             eng.dispose()
 
@@ -295,8 +310,20 @@ def sync_dataset(db: Session, ws: m.Workspace, ds: m.Dataset, force: bool = True
     if not force and fp and src.get("content_hash") == fp:
         ds.last_refreshed_at = datetime.now(timezone.utc)
         db.commit()
-        return {"rows": int(len(df)), "unchanged": True}
+        return _with_cap({"rows": int(len(df)), "unchanged": True}, df)
     import_dataframe(db, ws, ds.name, df, "connector", src, dataset=ds, source_types=types)
-    ds.source_info = {**(ds.source_info or {}), "content_hash": fp}
+    info = {**(ds.source_info or {}), "content_hash": fp}
+    info.pop("truncated_at", None)
+    if df.attrs.get("truncated_at"):
+        info["truncated_at"] = df.attrs["truncated_at"]   # kept so the dataset still shows it was cut
+    ds.source_info = info
     db.commit()
-    return {"rows": int(len(df)), "unchanged": False}
+    return _with_cap({"rows": int(len(df)), "unchanged": False}, df)
+
+
+def _with_cap(res: dict, df) -> dict:
+    note = cap_note(df)
+    res["truncated"] = bool(note)
+    if note:
+        res["warning"] = note
+    return res

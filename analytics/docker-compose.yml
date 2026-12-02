@@ -12,6 +12,9 @@ services:
       POSTGRES_USER: ellementry
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env (see .env.docker.example)}
       POSTGRES_DB: ellementry_analytics
+      # The business is in India (2 Dec 2026 review): the server's clock and the session time zone in IST.
+      TZ: Asia/Kolkata
+      PGTZ: Asia/Kolkata
     volumes:
       - pgdata:/var/lib/postgresql/data
     ports:
@@ -45,6 +48,9 @@ services:
       DEFAULT_USER: ${DEFAULT_USER:-owner@local}
       CORS_ORIGINS: http://localhost:8000,http://127.0.0.1:8000
       MAX_UPLOAD_MB: ${MAX_UPLOAD_MB:-200}
+      # The business day is IST (2 Dec 2026 review); config.today() also uses APP_TIMEZONE whatever the server's TZ.
+      TZ: Asia/Kolkata
+      APP_TIMEZONE: ${APP_TIMEZONE:-Asia/Kolkata}
     ports:
       - "127.0.0.1:${APP_PORT:-8000}:8000"
     volumes:

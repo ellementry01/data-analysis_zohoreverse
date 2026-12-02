@@ -152,15 +152,19 @@ def infer_type(s: pd.Series, header: str = "") -> tuple[str, int]:
     nums = sample.map(_parse_number)
     num_ok = nums.notna().sum()
     if num_ok >= m * THRESHOLD:
-        vals = nums.dropna()
         # identifiers such as zip codes / phone numbers with leading zeros stay text
         lead_zero = strs.str.match(r"^0\d+$").mean() > 0.2
         if lead_zero:
             return "text", 0
-        fails = int(len(nonnull) - parse_numbers(nonnull).notna().sum())
+        full = parse_numbers(nonnull)
+        fails = int(len(nonnull) - full.notna().sum())
+        # 2 Dec 2026 review (Batch C): integer or decimal is decided over ALL values, not the first 2,000; a decimal
+        # further down made an "integer" column that could not hold it (it came back as float)
+        vals = full.dropna()
+        all_strs = strs if len(sample) == n else nonnull.map(lambda v: str(v).strip().lower())
         # look for a decimal point after removing currency markers ("Rs.2,500" is a whole number)
-        cleaned = strs.map(lambda v: _NUM_CLEAN.sub("", v))
-        if (vals == vals.round()).all() and not cleaned.str.contains(r"\.\d", regex=True).any() and not strs.str.endswith("%").any():
+        cleaned = all_strs.map(lambda v: _NUM_CLEAN.sub("", v))
+        if (vals == vals.round()).all() and not cleaned.str.contains(r"\.\d", regex=True).any() and not all_strs.str.endswith("%").any():
             return "integer", fails
         return "decimal", fails
 
@@ -186,8 +190,10 @@ def coerce(s: pd.Series, dtype: str) -> tuple[pd.Series, int, list[str]]:
     if dtype in ("integer", "decimal"):
         out = parse_numbers(s)
         if dtype == "integer":
+            # always a nullable integer column (Int64), never float: a value with a fraction can't be stored in an
+            # integer column, so it is left empty and counted as a failed conversion (reported with the load)
             frac = out.notna() & (out != out.round())
-            out = out.round().astype("Int64") if not frac.any() else out
+            out = out.mask(frac).round().astype("Int64")
     elif dtype in ("date", "datetime"):
         out = parse_dates(s, with_time=dtype == "datetime")
     elif dtype == "boolean":

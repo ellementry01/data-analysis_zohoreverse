@@ -64,7 +64,9 @@ def query(spec: QuerySpec, ws: m.Workspace = Depends(viewer), db: Session = Depe
 def query_export(spec: QuerySpec, format: str = Query("csv", pattern="^(csv|xlsx)$"), ws: m.Workspace = Depends(viewer),
                  db: Session = Depends(get_session), user: str = Depends(current_user)):
     res = _run(db, ws, spec, user)
-    return tabular_response("report", [c["label"] for c in res["columns"]], res["rows"], format)
+    # the report's own row cap (the query engine's) is reported with the download, as on screen
+    return tabular_response("report", [c["label"] for c in res["columns"]], res["rows"], format,
+                            row_limit=res["row_count"] if res["truncated"] else None)
 
 
 # ----------------------------------------------------------------------------------------------- reports
@@ -350,13 +352,18 @@ class SqlIn(BaseModel):
 @router.post("/sql")
 def run_sql(body: SqlIn, ws: m.Workspace = Depends(viewer), db: Session = Depends(get_session), user: str = Depends(current_user)):
     cat = load_catalog(db, ws)
+    # 2 Dec 2026 review (Batch C): the row cap goes into the SQL itself (LIMIT cap + 1), so the database stops
+    # there instead of sending the whole table to be cut afterwards; one row more than the cap reports truncated.
+    from ..config import get_settings
+
+    limit = int(get_settings().query_row_limit)
     try:
-        safe = validate_select(body.sql, ws.schema_name, {d.slug for d in cat.datasets.values()})
+        safe = validate_select(body.sql, ws.schema_name, {d.slug for d in cat.datasets.values()}, row_limit=limit)
     except UnsafeSQLError as e:
         log_query(db, ws.id, user, "sql", body.sql, "rejected", str(e))
         raise HTTPException(400, str(e))
     try:
-        res = run_readonly(safe, {}, ws.schema_name)
+        res = run_readonly(safe, {}, ws.schema_name, row_limit=limit)
     except QueryExecutionError as e:
         log_query(db, ws.id, user, "sql", safe, "error", str(e))
         raise HTTPException(400, str(e))

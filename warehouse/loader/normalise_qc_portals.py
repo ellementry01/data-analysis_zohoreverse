@@ -27,6 +27,7 @@ import argparse
 import csv
 import datetime as dt
 import json
+import os
 import re
 import sys
 from pathlib import Path
@@ -156,7 +157,39 @@ def write(kind: str, records: list[dict], out_path: Path) -> Path:
         ws.append(([n] if counter else []) + vals)
     out_path.parent.mkdir(parents=True, exist_ok=True)
     wb.save(out_path)
+    _reproducible(out_path)
     return out_path
+
+
+FIXED_TIME = (1980, 1, 1, 0, 0, 0)
+
+
+def _reproducible(path: Path) -> None:
+    """Make the saved .xlsx depend only on its content: openpyxl writes the save time into docProps/core.xml and into
+    every zip entry, so converting the same portal file twice gave two sha256s and loader.inbox_sync filed (and the
+    loader loaded) it twice. 2 Dec 2026 review B5: with fixed times a same-day rerun gives the same bytes, and
+    inbox_sync skips it as already in the manifest."""
+    import zipfile
+    stamp = "%04d-%02d-%02dT%02d:%02d:%02dZ" % FIXED_TIME
+    with zipfile.ZipFile(path) as z:
+        parts = [(i, z.read(i.filename)) for i in z.infolist()]
+    tmp = path.with_name(path.name + ".tmp")
+    with zipfile.ZipFile(tmp, "w") as z:
+        for info, data in parts:
+            if info.filename == "docProps/core.xml":
+                data = re.sub(rb"(<dcterms:(?:created|modified)[^>]*>)[^<]*(</dcterms:)", rb"\g<1>" + stamp.encode() + rb"\g<2>", data)
+            z.writestr(zipfile.ZipInfo(info.filename, date_time=FIXED_TIME), data, compress_type=info.compress_type)
+    os.replace(tmp, path)
+
+
+IST = dt.timezone(dt.timedelta(hours=5, minutes=30))     # India has no daylight saving: a fixed offset is exact
+
+
+def india_today() -> dt.date:
+    """Today in India, whatever the computer's timezone. 2 Dec 2026 review (Batch C, as app finding A1): the stock date of
+    an Instamart file without a date and the default date in output names used the local date, so on a UTC server
+    between 00:00 and 05:30 IST they fell a day early."""
+    return dt.datetime.now(IST).date()
 
 
 def out_name(kind: str, records: list[dict], as_of: str | None, default_as_of: str) -> str:
@@ -204,8 +237,8 @@ def convert_file(kind: str, file: Path, out_dir: Path, as_of: str | None, with_s
         raise LayoutError("no data rows")
     records, file_as_of, missing = convert(kind, rows, read_lookup())
     if kind == "instamart-soh":
-        file_as_of = as_of or dt.date.today().isoformat()
-    path = write(kind, records, out_dir / out_name(kind, records, file_as_of, dt.date.today().isoformat()))
+        file_as_of = as_of or india_today().isoformat()
+    path = write(kind, records, out_dir / out_name(kind, records, file_as_of, india_today().isoformat()))
     if with_sidecar:
         stamp = dt.datetime.fromtimestamp(file.stat().st_mtime, dt.timezone.utc).isoformat(timespec="seconds")
         sidecar(path, kind, records, file_as_of, stamp)
@@ -237,6 +270,9 @@ def main(argv=None) -> int:
         except LayoutError as e:
             bad += 1
             print(f"REFUSED  {f.name}: {e}", file=sys.stderr)
+        except Exception as e:      # 2 Dec 2026 review B5: any other failure (a damaged .xlsx, a value that is not a
+            bad += 1                # number, a bad encoding) stops this file only; the others still convert
+            print(f"FAILED   {f.name}: {type(e).__name__}: {e}", file=sys.stderr)
     if a.log and lines:
         new = not a.log.exists()
         with open(a.log, "a", encoding="utf-8", newline="\n") as fh:
@@ -246,7 +282,7 @@ def main(argv=None) -> int:
     for l in lines:
         print(l)
     if a.kind == "inbox":
-        print(f"converted {len(lines)} portal file(s), refused {bad}")
+        print(f"converted {len(lines)} portal file(s), refused or failed {bad}")
     return 1 if bad else 0
 
 

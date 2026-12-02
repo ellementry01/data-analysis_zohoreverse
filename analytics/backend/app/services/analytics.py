@@ -29,7 +29,7 @@ def run_spec(db: Session, cat: Catalog, spec: QuerySpec, user: str, source: str 
     compiled = compile_query(cat, spec, today=today, max_rows=settings.query_row_limit)
     _check_compiled(cat, compiled)
     try:
-        res = run_readonly(compiled.sql, compiled.params, cat.schema)
+        res = _run_compiled(compiled, cat.schema)
     except QueryExecutionError as e:
         log_query(db, cat.workspace_id, user, source, compiled.sql, "error", str(e))
         raise
@@ -52,6 +52,13 @@ def run_spec(db: Session, cat: Catalog, spec: QuerySpec, user: str, source: str 
     if out.get("comparison", {}).get("summary"):
         out["insights"].insert(0, {"type": "comparison", "text": out["comparison"]["summary"]})
     return out
+
+
+def _run_compiled(compiled: Compiled, schema: str):
+    """Run compiled SQL with its own row cap (so truncated is reported) and rows back in ascending time order."""
+    res = run_readonly(compiled.sql, compiled.params, schema, row_limit=compiled.limit or None)
+    res.rows = compiled.sort_rows(res.rows)
+    return res
 
 
 def _inline_sql(sql: str, params: dict) -> str:
@@ -87,7 +94,7 @@ def _attach_comparison(db, cat, spec: QuerySpec, compiled: Compiled, out: dict, 
     prev_spec.limit = None
     pc = compile_query(cat, prev_spec, today=today)
     _check_compiled(cat, pc)
-    prev = run_readonly(pc.sql, pc.params, cat.schema)
+    prev = _run_compiled(pc, cat.schema)
     log_query(db, cat.workspace_id, user, "chart", pc.sql, "ok", duration_ms=prev.duration_ms, row_count=prev.row_count)
 
     cols = out["columns"]
@@ -96,6 +103,7 @@ def _attach_comparison(db, cat, spec: QuerySpec, compiled: Compiled, out: dict, 
     time_idx = next((i for i in dims if cols[i]["type"] in ("date", "datetime")), None)
     month_aligned = lo.day == 1 and hi.day == 1
     months = (lo.year - plo.year) * 12 + lo.month - plo.month
+    grain = cols[time_idx].get("grain") if time_idx is not None else None
 
     def shift(v):
         if v is None:
@@ -106,15 +114,19 @@ def _attach_comparison(db, cat, spec: QuerySpec, compiled: Compiled, out: dict, 
             y += (mth - 1) // 12
             mth = (mth - 1) % 12 + 1
             try:
-                return date(y, mth, d.day).isoformat()
+                d = date(y, mth, d.day)
             except ValueError:
-                return date(y, mth, 28).isoformat()
-        return (d + (lo - plo)).isoformat()
+                d = date(y, mth, 28)
+        else:
+            d = d + (lo - plo)
+        # 2 Dec 2026 review: the shifted key is put back on the bucket start (Monday, 1st, ...), or weekly buckets
+        # (and monthly ones shifted by a day count, e.g. FY to date) never matched and change % was empty.
+        return _truncate(d, grain).isoformat()
 
     prev_map = {}
-    for r in prev.rows:
+    for r in prev.rows:   # ascending: when two previous buckets land in one bucket, the earlier (exact) one is kept
         key = tuple(shift(r[i]) if i == time_idx else r[i] for i in dims)
-        prev_map[key] = r
+        prev_map.setdefault(key, r)
     for i in meas:
         c = cols[i]
         cols.append({**c, "name": c["name"] + "__prev", "label": c["label"] + " (previous)", "role": "measure", "compare_of": c["name"]})
@@ -146,6 +158,19 @@ def _attach_comparison(db, cat, spec: QuerySpec, compiled: Compiled, out: dict, 
                              f"{'the same period last year' if spec.compare == 'previous_year' else 'the previous period'}")
         if parts:
             out["comparison"]["summary"] = "Overall: " + "; ".join(parts) + "."
+
+
+def _truncate(d: date, grain: str | None) -> date:
+    """The start of the grain bucket d falls in, like DATE_TRUNC (week = Monday)."""
+    if grain == "week":
+        return d - timedelta(days=d.weekday())
+    if grain == "month":
+        return d.replace(day=1)
+    if grain == "quarter":
+        return date(d.year, 3 * ((d.month - 1) // 3) + 1, 1)
+    if grain == "year":
+        return date(d.year, 1, 1)
+    return d
 
 
 def _data_start(cat: Catalog, compiled: Compiled) -> date | None:

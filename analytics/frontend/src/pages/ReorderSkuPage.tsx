@@ -438,7 +438,10 @@ function ProjectionChart({ d, s }: { d: View; s: Settings }) {
       ...baseChart,
       tooltip: { trigger: "axis", confine: true, formatter: (ps: any[]) => {
         const day = ps[0].axisValue as number;
-        const lines = [`<b>${escapeHtml(dt(new Date(day).toISOString().slice(0, 10)))}</b>`];
+        // ECharts reads 'YYYY-MM-DD' as local midnight: take the local date back (toISOString gave the previous day in IST)
+        const t = new Date(day);
+        const iso = `${t.getFullYear()}-${String(t.getMonth() + 1).padStart(2, "0")}-${String(t.getDate()).padStart(2, "0")}`;
+        const lines = [`<b>${escapeHtml(dt(iso))}</b>`];
         for (const p of ps) {
           if (p.data?.order) {
             const o = p.data.order as Order;
