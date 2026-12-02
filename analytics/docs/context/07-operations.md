@@ -3,7 +3,7 @@
 The machine is Windows 10. Shells are PowerShell 5.1 and Git Bash. Use absolute paths.
 
 ## Docker (the main way it runs now)
-- The compose project is named **`ellementry`**, with containers `ellementry-db-1` (postgres:16-alpine) and `ellementry-app-1` (image `ellementry-analytics:latest`).
+- The compose project is named **`ellementry`**, with containers `ellementry-db-1` (postgres:18-alpine since 3 Dec 2026: the app database dumps are made by PostgreSQL 18; volume mounted at `/var/lib/postgresql`) and `ellementry-app-1` (image `ellementry-analytics:latest`).
 - App: http://localhost:8000. Database: `127.0.0.1:5433` (user `ellementry`, database `ellementry_analytics`).
 - Volumes: `ellementry_pgdata` and `ellementry_uploads`. **`docker compose down -v` deletes all data**, so don't run it without asking.
 - `analytics/.env` is git-ignored and must never be printed. It holds these names only:

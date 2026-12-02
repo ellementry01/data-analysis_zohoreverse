@@ -7,7 +7,11 @@ name: ellementry
 
 services:
   db:
-    image: postgres:16-alpine
+    # PostgreSQL 18 (3 Dec 2026): since 17 Nov the app's database lives in PostgreSQL 18 on the laptop, and pg_restore 16
+    # cannot read its dumps (archive format 1.16). The 18 image keeps its data under /var/lib/postgresql/18/docker, so the
+    # volume is mounted at /var/lib/postgresql (not .../data). Never reuse an existing PostgreSQL 16 volume with it: dump
+    # it first and restore into a new volume (deploy/SERVER_SETUP.md, step 6).
+    image: postgres:18-alpine
     restart: unless-stopped
     environment:
       POSTGRES_USER: ellementry
@@ -17,7 +21,7 @@ services:
       TZ: Asia/Kolkata
       PGTZ: Asia/Kolkata
     volumes:
-      - pgdata:/var/lib/postgresql/data
+      - pgdata:/var/lib/postgresql
     ports:
       - "127.0.0.1:${DB_PORT:-5433}:5432"   # for psql / BI tools on this machine only
     healthcheck:

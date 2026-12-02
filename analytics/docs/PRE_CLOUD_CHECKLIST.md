@@ -247,6 +247,38 @@ Found: the two `.env` files hold real keys in plain text inside the OneDrive fol
 | Timezone | IST on the laptop | Set the server to Asia/Kolkata; the 07:07 run depends on it |
 | Exports folder | `exports/` on OneDrive | A data folder on the server, plus a rule for how long raw files are kept (~65 MB a day) |
 
+### Phase 5 status (3 Dec 2026, ~02:00): prepared on the laptop; the rest needs the server
+- **Runbook:** `deploy/SERVER_SETUP.md` (new), steps 1–11:
+  1. base and hardening;
+  2. PostgreSQL 18 (PGDG) with the warehouse restore and `995_roles.sql`;
+  3. Python 3.12 venvs and Playwright Chromium;
+  4. `/srv/ellementry` folders (0700);
+  5. secrets;
+  6. the app in Docker;
+  7. Caddy HTTPS;
+  8. Google sign-in;
+  9. the daily job;
+  10. backups (age-encrypted, off the server) and a disk alert;
+  11. the side-by-side run.
+
+  It assumes Ubuntu 24.04 and no particular provider. Doubtful points are marked TO TEST.
+- **Daily job on Linux:** `expand-data-sync/sync/daily.py` (`python -m sync.daily [--dry-run]`) does what `run_daily.ps1` does, in the same order with the same rules (22 tests; the dry run resolves every path here).
+  - The systemd service and timer (07:07 IST) and `sync.env.example` (names only) are in `expand-data-sync/deploy/linux/`.
+  - The Windows job is unchanged.
+- **`dw.py`:** a URL with no host now uses the local socket (`/run/postgresql`), so `dw_owner` signs in by peer authentication on the server. Windows connects exactly as before (checked live).
+- **Docker (static check; Docker cannot run here):**
+  - compose now uses `postgres:18-alpine`, because the 26 Nov app dumps are archive 1.16, which PostgreSQL 16 cannot restore;
+  - every security setting reaches the app;
+  - the frontend path, health check, migrations, TZ and upload volume are right.
+
+  To test on the server:
+  - the OS timezone data in the slim image;
+  - `FORWARDED_ALLOW_IPS` behind the Docker gateway (172.30.0.1);
+  - how the container reaches the warehouse (option A: socket mount, recommended; connector 1's host must change either way);
+  - the 2 GB memory limit.
+- **Pinned:** all requirements files pin the laptop's exact versions. `python-dotenv` was missing from `warehouse/requirements.txt` and is now added.
+- **Widget check** is now in the repo: `analytics/scripts/widget_check.py` (`--base`, `--workspace`, with `ELLEMENTRY_API_TOKEN` when sign-in is on).
+
 ## Phase 6: backups and space
 - [ ] Copy one backup off the server every night, to the laptop or other storage. A backup kept only on the server is not a backup.
 - [ ] Test a restore into a new database and compare totals.

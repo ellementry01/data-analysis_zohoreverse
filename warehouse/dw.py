@@ -49,8 +49,22 @@ def pg_env() -> tuple[dict, str]:
         sys.exit("ADMIN_DATABASE_URL is not set (warehouse/.env)")
     u = urlsplit(url)
     db = os.environ.get("DW_DATABASE") or u.path.lstrip("/")
-    env = dict(os.environ, PGHOST=u.hostname or "localhost", PGPORT=str(u.port or 5432), PGUSER=unquote(u.username or ""),
-               PGPASSWORD=unquote(u.password or ""), PGDATABASE=db)
+    env = dict(os.environ, PGPORT=str(u.port or 5432), PGDATABASE=db)
+    # A URL without a host (postgresql://dw_owner@/ellementry_dw) means the local Unix socket, so peer authentication
+    # works on the Linux server (Phase 5, 3 Dec 2026). Only set what the URL gives; Windows URLs name localhost as before.
+    for k in ("PGHOST", "PGUSER", "PGPASSWORD"):
+        env.pop(k, None)
+    if u.hostname:
+        env["PGHOST"] = u.hostname
+    elif os.name == "posix":
+        # the libpq bundled in the psycopg wheel looks for the socket in /tmp; Debian/Ubuntu's server puts it here
+        sock = next((d for d in ("/run/postgresql", "/var/run/postgresql") if os.path.isdir(d)), None)
+        if sock:
+            env["PGHOST"] = sock
+    if u.username:
+        env["PGUSER"] = unquote(u.username)
+    if u.password:
+        env["PGPASSWORD"] = unquote(u.password)
     env.pop("DATABASE_URL", None)            # the loader would prefer it over the PG* variables
     env["PATH"] = str(PG_BIN) + os.pathsep + env.get("PATH", "")
     return env, db
