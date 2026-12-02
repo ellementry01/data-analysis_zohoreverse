@@ -128,15 +128,86 @@ Kept on purpose: `update_dashboard_widgets.py` (the only way to edit the Stock a
 - [ ] Pin the exact versions that will be installed on the server.
 
 ## Phase 4: security
-- [ ] Run the `/security-review` skill on all three code areas.
-- [ ] Scan both repos' full git history for any secret ever committed (`gitleaks`). If one is found, change that key, not just delete the file.
-- [ ] Make a list of every secret: name, where it is kept today, and who can change it.
+- [x] Security review of all three code areas (2 Dec; results below). Fixes S1–S9 done 3 Dec (not committed).
+- [x] Scan both repos' full git history for secrets (2 Dec, own scanner): none ever committed. (gitleaks itself is optional; it needs a download.)
+- [x] Make a list of every secret: name, where it is kept today, and who can change it.
   - The list covers: Anthropic key, database passwords, Expand, Amazon SP-API, Gmail OAuth, and the portals.
   - It becomes the input for Vault.
-- [ ] Check the database roles against `warehouse/docs/RELEASE_CHECKLIST.md`: the app reads `mart` only, and nothing reads `raw`.
+- [x] Check the database roles against `warehouse/docs/RELEASE_CHECKLIST.md` (2 Dec): correct; gap = 52 objects owned by `postgres` (S7).
 - [ ] Turn on app sign-in. The dashboards must not be reachable without it once they are on a public address.
 - [ ] Confirm the Gmail OAuth consent screen is set to **Internal**.
 - [ ] Decide which customer data goes to the server (see Phase 5).
+
+### Phase 4 results (2 Dec 2026, evening)
+- **Security review:** two read-only reviewers (the app; the warehouse and daily export), ranked findings below. Nothing is fixed yet; it waits for the owner. Today the app is reachable only on this PC (dev mode, localhost), so nothing below is exposed yet. **All must be fixed before the server is public.**
+- **Git history secret scan:** both repos, every object ever committed, with our own pattern scanner (gitleaks needs a download): **no real secret was ever committed.**
+  - The `sk-ant-...` matches are a fake 29-character string in a redaction test (`test_phase8.py`).
+  - The database URLs are test placeholders.
+  - `GOOGLE_TOKEN` is Google's public token address.
+  - Only `.env.example` files were ever committed, and nothing from `exports/`.
+- **Database roles (live, read-only check):** these match `RELEASE_CHECKLIST.md`:
+  - `ellementry_metrics` can only SELECT from `mart` (44/44), with no write and no other schema;
+  - `ellementry_app` uses only `app`;
+  - PUBLIC cannot create in `public`;
+  - no non-superuser can read server files;
+  - `pg_hba` allows only this PC (127.0.0.1 / ::1) with scram-sha-256.
+
+  **Gap:** 52 objects (`stg` 24, `raw` 13, `mart` 11, `core` 4) are owned by the `postgres` superuser, not `dw_owner`, because the laptop runs the daily job as `postgres`. On the server, run as `dw_owner` and fix ownership.
+- **App sign-in:** the code is ready: Google Workspace OIDC with PKCE, a secure cookie, and idle and absolute expiry; in google mode the X-User-Email header is ignored. To turn it on, the owner needs:
+  - a Google OAuth client with redirect `https://<server>/api/auth/callback`;
+  - `GOOGLE_ALLOWED_DOMAIN`;
+  - the first admin (`BOOTSTRAP_ADMINS`).
+
+#### Security fixes status (3 Dec 2026, ~01:00): S1–S9 ALL FIXED, not committed
+- **Full tests:** app 863 passed / 1 skipped; warehouse 149 passed / 53 skipped (the database tests need `DW_TEST_DATABASE`); daily export 70 passed; website type check and build pass.
+- **S1:**
+  - The SQL guard is now a function allow-list: `ts_stat`, `ts_rewrite`, every SQL-string function, quoted, qualified and `reg*` casts are refused (checked by hand).
+  - Query-table probe, rows, profile, stats, export and vocab all run on the read-only path.
+  - Query-table views use `security_invoker`.
+- **S2:**
+  - Connectors are admin-only in google mode.
+  - Each password env is tied to `ELLEMENTRY_CONN_<NAME>_HOST/_USER`. Added to `backend/.env` for the warehouse: localhost / ellementry_metrics. Checked: connector 1 answers, no warning.
+  - Private and loopback hosts are refused unless `CONNECTOR_ALLOWED_HOSTS` lists them.
+  - `require_auth=scram-sha-256` is passed.
+  - Errors are generic.
+- **S3:** in google mode only platform admins create workspaces, and the UI hides the buttons.
+- **S4:** dev mode refuses non-loopback clients, and the Dockerfile and compose default to `AUTH_MODE=google`.
+- **S5:** on POSIX, backups, `exports` copies, profiles and `*.signin.json` are 0600/0700; README sections cover the Linux server (dedicated user, umask 077, age or gpg).
+- **S6:**
+  - Optional `MAILCODE_SENDERS_*` / `MAILCODE_DKIM_*` / `MAILCODE_WORDS_*` (off by default) and one log line per code with the sender domain only.
+  - **After the 3 Dec run, read the sender domain and set them.**
+  - The setup no longer prints the refresh token.
+- **S7:**
+  - `sql/995_roles.sql` (schema 2.31): roles, REVOKEs from PUBLIC, the metrics and app grants, and everything owned by `dw_owner`.
+  - The transform runs `SET ROLE dw_owner` when it is safe.
+  - Applied on trial, then on live, on 3 Dec 00:03. Backup: `ellementry_dw_2026-12-03_0003_pre995.dump`.
+  - Live run 51 SUCCEEDED as `dw_owner`; 167/167 relations owned by `dw_owner`; metrics SELECT 44/44 `mart`, no `raw`; reconcile 31/31; agents OK; every number unchanged.
+- **S8:** own query history only; generic database errors (`executor.client_message`, also in `datasets.py`); a login state cookie; rate limits on login, SQL and exports.
+- **S9:**
+  - App: docs off in google mode, HSTS, CORS empty in google mode, the history limit validated, uploads cleaned up and capped, `FORWARDED_ALLOW_IPS`.
+  - Sync: a host check before typing a sign-in, and `defusedxml` pinned.
+- **App check after the fixes:** 105 widgets, 0 problems (warehouse value unchanged ₹4,04,97,161). The app is stopped.
+- **Still open:**
+  - Query tables saved before S1 keep their old SQL until re-saved: re-check the stored SQL against the new guard once.
+  - The generic SQLAlchemy connector kind is not pinned to the checked address.
+  - Rate limits count per process.
+
+#### Security findings to fix (verified items marked)
+| # | Sev. | Area | Issue | Fix |
+|---|---|---|---|---|
+| S1 | **CRITICAL** (verified) | App SQL guard | `ts_stat('<sql>')` / `ts_rewrite(..., '<sql>')` pass `validate_select` and run any SQL inside the string, so `/sql`, AI SQL and query tables can read `ellementry_meta` (users, memories, conversations) and every workspace. Query-table rows, profile and probe run as the owner login. | Function allow-list (or at least block every function that runs a SQL string); run all user-defined SQL on the read-only login; views with `security_invoker`; the app's DB login not a superuser |
+| S2 | HIGH | App connectors | An editor can create a connector naming the warehouse password env var and pointing at their own host (the password is sent), or at the real warehouse (all of `mart`, bypassing workspace access). Host and port are free-form (internal network probing). | Only platform admins manage connectors; each password env var tied to its host and user; block loopback and private hosts; `require_auth=scram-sha-256` |
+| S3 | HIGH | App workspaces | Anyone signed in can create a workspace and becomes its admin (this is what makes S1/S2 reachable). | In google mode only platform admins create workspaces |
+| S4 | HIGH | App dev mode | A server started without `AUTH_MODE` runs in dev mode, because `PUBLIC_BASE_URL` defaults to localhost; then any `X-User-Email` header is trusted. | Dev mode refuses non-loopback clients; the production image defaults to google mode |
+| S5 | HIGH | Secrets on Linux | The `.xml` secret stores lose DPAPI protection on Linux; `*.signin.json` cookies, `backups/` and `exports/` (customer data) would be readable by other users (0644). | Vault or systemd credentials (0600); `umask 077`; 0700 folders; encrypt backups before they leave the server |
+| S6 | MEDIUM (verified) | Emailed code | `mailcode.py` takes a code from any email mentioning "swiggy" or "zomato", with no sender check, so a food-order OTP could be typed into Instamart, and repeats lock the portal. | Allow-list of sender addresses / DKIM domain; drop the bare words; a mailbox used only for codes |
+| S7 | MEDIUM | Warehouse | The daily load runs as the `postgres` superuser; grants are not in code (a fresh server gets none). | Run as `dw_owner` (peer auth on Linux); `sql/995_roles.sql` with the grants and REVOKEs, plus a test |
+| S8 | MEDIUM | App | Every viewer sees everyone's query history; database error text is returned to the client; login CSRF (OAuth state not bound to the browser) and no rate limit on `/api/auth/login`. | Own history only (admins see all); generic errors; a state cookie; a rate limit |
+| S9 | LOW | App / sync | Public `/docs` and `/openapi.json`; no HSTS; proxy IP in the audit log; CORS default allows localhost:5173; uploads never cleaned up; no rate limit on `/sql` and exports; negative history limit gives a 500; Playwright types sign-in details without checking the host; `defusedxml` not pinned; the setup prints the Gmail refresh token once. | Settings and small code changes |
+
+**Checked and found safe (reviewers):**
+- **App:** OIDC token checks; hashed session and API tokens; Origin check; every route has a role check; ids checked against the workspace; identifiers quoted and values bound; connector passwords encrypted and never returned; upload names cleaned; zip-bomb check; no XSS (CSP `script-src 'self'`); the container runs non-root and read-only.
+- **Warehouse and sync:** no `shell=True` / `eval` / `pickle` / zip extraction; no secrets on command lines; parameterised SQL; TLS never disabled; Amazon tokens kept in memory; Gmail read-only with PKCE; nothing secret logged.
 
 ### Secrets inventory (2 Dec; names and places only, no values)
 | Secret | Used by | Kept today (laptop) | Who renews it | On the server |

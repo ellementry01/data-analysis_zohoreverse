@@ -8,7 +8,9 @@ import { timeAgo } from "../lib/format";
 
 export default function WorkspacesPage() {
   const q = useAsync(() => api.get<Workspace[]>("/workspaces"), []);
-  const me = useAsync(() => api.get<{ email: string; llm: { enabled: boolean; model: string | null } }>("/me"), []);
+  const me = useAsync(() => api.get<{ email: string; auth_mode?: "dev" | "google"; is_platform_admin?: boolean; llm: { enabled: boolean; model: string | null } }>("/me"), []);
+  // Security review S3: with Google sign-in only platform admins create workspaces (the server refuses others too).
+  const canCreate = !!me.data && (me.data.auth_mode !== "google" || !!me.data.is_platform_admin);
   const [open, setOpen] = useState(false);
   const [name, setName] = useState("");
   const [desc, setDesc] = useState("");
@@ -61,15 +63,15 @@ export default function WorkspacesPage() {
             <p className="text-sm text-slate-500">Local-first BI with a governed semantic layer and conversational analytics · signed in as {me.data?.email}</p>
           </div>
         </div>
-        <div className="flex gap-2">
+        {canCreate && <div className="flex gap-2">
           <Button onClick={loadDemo} loading={demoBusy} title="Imports the bundled synthetic home-goods dataset (≈1 min)"><Sparkles className="h-4 w-4" /> Load demo workspace</Button>
           <Button variant="primary" onClick={() => setOpen(true)}><Plus className="h-4 w-4" /> New workspace</Button>
-        </div>
+        </div>}
       </div>
       {demoBusy && <div className="mb-4 rounded-md border border-brand-200 bg-brand-50 px-3 py-2 text-sm text-brand-800">Importing 11 messy spreadsheets, cleaning them, defining relationships, metrics and a dashboard… this takes about a minute.</div>}
       <ErrorBox error={q.error} />
       {q.loading ? <Spinner /> : q.data && q.data.length === 0 ? (
-        <Empty icon={<Database className="h-8 w-8" />} title="No workspaces yet" action={<div className="flex gap-2"><Button variant="primary" onClick={() => setOpen(true)}>Create a workspace</Button><Button onClick={loadDemo} loading={demoBusy}>Load demo</Button></div>}>
+        <Empty icon={<Database className="h-8 w-8" />} title="No workspaces yet" action={canCreate ? <div className="flex gap-2"><Button variant="primary" onClick={() => setOpen(true)}>Create a workspace</Button><Button onClick={loadDemo} loading={demoBusy}>Load demo</Button></div> : undefined}>
           A workspace holds related datasets, the business definitions (metrics), reports and dashboards for one area of the business.
         </Empty>
       ) : (

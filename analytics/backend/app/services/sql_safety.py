@@ -19,16 +19,53 @@ _FORBIDDEN_NODES = tuple(
         "Describe", "Analyze", "Revoke", "Kill",
     ) if hasattr(exp, n)
 )
-_BLOCKED_FUNC_PREFIXES = ("pg_", "lo_", "dblink", "txid_", "query_to_xml", "table_to_xml", "cursor_to_xml",
-                          "database_to_xml", "schema_to_xml", "xpath")
-_BLOCKED_FUNCS = {
-    "set_config", "current_setting", "nextval", "setval", "currval", "lastval", "version", "current_version", "inet_server_addr",
-    "inet_server_port", "inet_client_addr", "current_user", "session_user", "user", "current_schemas",
-    "has_table_privilege", "has_schema_privilege", "to_regclass", "format_type", "obj_description",
-    "col_description", "read_csv", "read_parquet", "generate_series",
-    # amplification / fingerprinting helpers (memory DoS is not bounded by work_mem)
-    "repeat", "current_database", "current_query", "current_catalog", "pg_backend_pid",
-}
+# Security review S1 (2 Dec 2026): functions are an ALLOW-list. A block-list missed ts_stat('<sql>') and
+# ts_rewrite(..., '<sql>'), which run the SQL in their string argument, so /sql, AI SQL and query tables could read any
+# schema. Only the functions below may be called (PostgreSQL names, lower case). The check is made on the SQL that is
+# actually sent to the database (sqlglot's PostgreSQL rendering of each call), so a sqlglot alias such as GROUP_CONCAT
+# is judged by what it becomes (STRING_AGG). Anything that runs a SQL string (ts_stat, ts_rewrite, query_to_xml*,
+# cursor_to_xml, table_to_xml*, schema_to_xml*, database_to_xml*, xpath, dblink*), reads server state (pg_*, lo_*,
+# set_config, current_setting, txid*, version, current_user ...), or amplifies (repeat, generate_series) is not listed.
+SAFE_FUNCTIONS = frozenset({
+    # aggregates
+    "count", "sum", "avg", "min", "max", "stddev", "stddev_samp", "stddev_pop", "variance", "var_samp", "var_pop",
+    "string_agg", "array_agg", "bool_and", "bool_or", "every", "percentile_cont", "percentile_disc", "mode",
+    "corr", "covar_pop", "covar_samp", "regr_slope", "regr_intercept", "regr_r2", "regr_count", "regr_avgx",
+    "regr_avgy", "regr_sxx", "regr_syy", "regr_sxy", "any_value",
+    # window
+    "row_number", "rank", "dense_rank", "percent_rank", "cume_dist", "ntile", "lag", "lead", "first_value",
+    "last_value", "nth_value",
+    # math
+    "abs", "ceil", "ceiling", "floor", "round", "trunc", "sign", "sqrt", "cbrt", "power", "pow", "exp", "ln", "log",
+    "log10", "mod", "div", "greatest", "least", "pi", "degrees", "radians", "width_bucket", "random",
+    # text
+    "lower", "upper", "initcap", "length", "char_length", "character_length", "octet_length", "trim", "btrim",
+    "ltrim", "rtrim", "lpad", "rpad", "substring", "substr", "left", "right", "replace", "translate", "reverse",
+    "concat", "concat_ws", "split_part", "strpos", "position", "overlay", "starts_with", "format", "md5", "ascii",
+    "chr", "to_hex", "regexp_replace", "regexp_match", "regexp_matches", "regexp_like", "regexp_count",
+    "regexp_instr", "regexp_substr", "regexp_split_to_array", "string_to_array", "array_to_string",
+    # date and time
+    "date_trunc", "date_part", "extract", "date_bin", "to_char", "to_date", "to_timestamp", "to_number", "now",
+    "current_date", "current_timestamp", "current_time", "localtimestamp", "localtime", "age", "make_date",
+    "make_time", "make_timestamp", "make_interval", "justify_days", "justify_hours", "justify_interval", "isfinite",
+    "timezone",
+    # conditional, casting, constructors
+    "coalesce", "nullif", "cast", "num_nulls", "num_nonnulls", "row", "array", "exists",
+    # arrays
+    "unnest", "array_length", "cardinality", "array_position", "array_remove", "array_append", "array_prepend",
+    "array_cat",
+})
+# Nodes sqlglot renders as syntax rather than as a call (CASE ..., CURRENT_DATE, ARRAY[...], a ~ b, a ->> 'k').
+_SAFE_SYNTAX_FUNCS = tuple(
+    getattr(exp, n) for n in (
+        "Case", "If", "CurrentDate", "CurrentTimestamp", "CurrentTime", "Localtimestamp", "Localtime", "Array",
+        "RegexpLike", "RegexpILike", "JSONExtract", "JSONExtractScalar", "JSONBExtract", "JSONBExtractScalar",
+    ) if hasattr(exp, n)
+)
+# SQL keywords that PostgreSQL evaluates as functions without parentheses (sqlglot sees an unquoted column).
+_KEYWORD_FUNCS = {"user", "current_user", "session_user", "current_role", "system_user", "current_catalog",
+                  "current_schema"}
+_CALL_HEAD = re.compile(r'^\s*(?:"((?:[^"]|"")+)"|([A-Za-z_][A-Za-z0-9_$]*))\s*\(')
 _BLOCKED_SCHEMAS = {"pg_catalog", "information_schema", "pg_toast", "public", "ellementry_meta"}
 
 
@@ -38,9 +75,34 @@ class UnsafeSQLError(ValueError):
 
 def _func_name(node: exp.Expression) -> str:
     if isinstance(node, exp.Anonymous):
-        return str(node.this).lower()
+        return node.name.lower()
     name = node.sql_name() if hasattr(node, "sql_name") else node.key
     return name.lower()
+
+
+def _check_function(node: exp.Func) -> None:
+    """Raise unless this call is on the allow-list (judged on its PostgreSQL rendering)."""
+    parent = node.parent
+    if isinstance(parent, exp.Dot) and parent.args.get("expression") is node:
+        raise UnsafeSQLError("Schema-qualified function calls are not allowed")
+    if isinstance(node, (exp.Cast, exp.TryCast)) and node.args.get("to") is not None:
+        if node.args["to"].sql(dialect="postgres").strip('"').lower().startswith("reg"):
+            raise UnsafeSQLError("Casts to system catalog types (reg*) are not allowed")
+    rendered = node.sql(dialect="postgres")
+    left = node.args.get("this")
+    if isinstance(node, (exp.Binary, exp.Connector)) and isinstance(left, exp.Expression) \
+            and rendered.startswith(left.sql(dialect="postgres")):
+        return  # an operator (AND, OR, ->>, ~, COLLATE ...), not a call: its operands are checked on their own
+    head = _CALL_HEAD.match(rendered)
+    if head:
+        name = (head.group(1) or head.group(2) or "").replace('""', '"').lower()
+        if name in SAFE_FUNCTIONS:
+            return
+    elif isinstance(node, _SAFE_SYNTAX_FUNCS):
+        return
+    else:
+        name = _func_name(node)
+    raise UnsafeSQLError(f"Function '{name}' is not allowed")
 
 
 def _visible_ctes(node: exp.Expression) -> set[str]:
@@ -114,9 +176,9 @@ def validate_select(sql: str, schema: str, allowed_tables: set[str], row_limit: 
             if name.startswith("_raw_") or name not in allowed:
                 raise UnsafeSQLError(f"Unknown or inaccessible table '{node.name}'")
         if isinstance(node, exp.Func):
-            name = _func_name(node)
-            if name in _BLOCKED_FUNCS or name.startswith(_BLOCKED_FUNC_PREFIXES):
-                raise UnsafeSQLError(f"Function '{name}' is not allowed")
+            _check_function(node)
+        if isinstance(node, exp.Column) and not node.table and isinstance(node.this, exp.Identifier)                 and not node.this.quoted and node.name.lower() in _KEYWORD_FUNCS:
+            raise UnsafeSQLError(f"Function '{node.name.lower()}' is not allowed")
     out = tree.sql(dialect="postgres")
     if row_limit:
         out = f"SELECT * FROM ({out}) AS _ellementry_q LIMIT {int(row_limit) + 1}"

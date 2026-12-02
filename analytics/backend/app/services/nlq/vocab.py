@@ -7,7 +7,6 @@ from dataclasses import dataclass, field
 
 from sqlalchemy import text
 
-from ...db import get_engine
 from ..catalog import DS, Catalog
 from ..naming import q
 
@@ -94,17 +93,22 @@ def value_index(cat: Catalog, max_distinct: int = 300) -> dict[tuple[int, str], 
     if hit and time.time() - hit[0] < 300:
         return hit[1]
     out: dict[tuple[int, str], list[str]] = {}
-    with get_engine().connect() as conn:
+    from ..datasets import readonly_connection
+
+    # query tables' views run user-written SQL: read-only path, never the owner login (security review S1)
+    with readonly_connection(cat.schema) as conn:
         for ds in cat.datasets.values():
             for c in ds.columns.values():
                 if c.type != "text" or is_id_column(c.name):
                     continue
+                sp = conn.begin_nested()
                 try:
                     rows = conn.execute(text(
                         f"SELECT DISTINCT {q(c.name)} FROM {q(cat.schema)}.{q(ds.slug)} WHERE {q(c.name)} IS NOT NULL LIMIT {max_distinct + 1}"
                     )).all()
+                    sp.commit()
                 except Exception:
-                    conn.rollback()
+                    sp.rollback()
                     continue
                 if len(rows) <= max_distinct:
                     out[(ds.id, c.name)] = [str(r[0]) for r in rows]

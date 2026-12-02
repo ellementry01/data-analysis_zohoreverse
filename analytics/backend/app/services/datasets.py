@@ -2,8 +2,10 @@
 from __future__ import annotations
 
 import json
+import logging
 import os
 import uuid
+from contextlib import contextmanager
 from datetime import datetime, timezone
 
 import pandas as pd
@@ -12,8 +14,9 @@ from sqlalchemy.orm import Session
 
 from .. import models as m
 from ..config import get_settings
-from ..db import get_engine
+from ..db import get_engine, get_readonly_engine
 from . import warehouse as wh
+from .executor import client_message
 from .expressions import ExpressionError, validate_expression
 from .ingest import IngestError, Sheet, build_frame, preview_sheet, read_grids
 from .naming import humanize, is_ident, q, slugify
@@ -21,13 +24,53 @@ from .sql_safety import UnsafeSQLError, referenced_tables, validate_select
 from .typeinfer import DATA_TYPES
 
 
+log = logging.getLogger(__name__)
+
+
 class DatasetError(ValueError):
     pass
 
 
+@contextmanager
+def readonly_connection(schema: str, timeout_ms: int | None = None):
+    """A connection for reading what users defined (query-table views and the datasets they build on).
+
+    Security review S1 (2 Dec 2026): the same path as `executor.run_readonly`, for code that needs several statements or
+    the cursor description: the read-only login when READONLY_DATABASE_URL is set (no access to ellementry_meta), else
+    the owner login inside a READ ONLY transaction; always a statement timeout and the workspace's search_path. Nothing
+    is ever committed. Use savepoints (`conn.begin_nested()`) to survive a failing statement inside it.
+    """
+    settings = get_settings()
+    timeout_ms = int(timeout_ms or settings.query_timeout_ms)
+    with get_readonly_engine().connect() as conn:
+        trans = conn.begin()
+        try:
+            conn.execute(text("SET TRANSACTION READ ONLY"))
+            conn.execute(text(f"SET LOCAL statement_timeout = {timeout_ms}"))
+            conn.execute(text("SET LOCAL lock_timeout = 10000"))
+            conn.execute(text("SET LOCAL work_mem = '64MB'"))
+            conn.execute(text(f"SET LOCAL search_path = {q(schema)}"))
+            yield conn
+        finally:
+            trans.rollback()  # read-only: nothing to commit
+
+
 # ----------------------------------------------------------------------------------------------- workspaces
 
+def may_create_workspace(db: Session, user: str) -> bool:
+    """Security review S3 (2 Dec 2026): whoever creates a workspace becomes its admin, so with company sign-in on
+    (AUTH_MODE=google) only platform admins may create one. Dev mode (this PC only) keeps the old behaviour."""
+    if get_settings().auth_mode != "google":
+        return True
+    u = db.get(m.User, user)
+    return bool(u and u.active and u.is_platform_admin)
+
+
 def create_workspace(db: Session, name: str, description: str, user: str) -> m.Workspace:
+    if not may_create_workspace(db, user):
+        from fastapi import HTTPException
+
+        raise HTTPException(403, "Only platform administrators can create workspaces")
     ws = m.Workspace(name=name.strip() or "Untitled workspace", description=description, created_by=user,
                      schema_name=f"ws_{uuid.uuid4().hex[:12]}")
     ws.members.append(m.WorkspaceMember(user_email=user, role="admin"))
@@ -337,7 +380,7 @@ def _set_derived(db: Session, ws: m.Workspace, ds: m.Dataset, col: m.DatasetColu
         except Exception as e:
             sp.rollback()
             ds.columns.remove(col) if col.id is None else None
-            raise DatasetError(f"Formula failed: {str(getattr(e, 'orig', e)).splitlines()[0]}") from e
+            raise DatasetError(f"Formula failed: {client_message(e)}") from e   # security review S8: no raw database text
 
 
 def delete_column(db: Session, ws: m.Workspace, ds: m.Dataset, name: str) -> None:
@@ -366,7 +409,7 @@ def apply_transform_step(db: Session, ws: m.Workspace, ds: m.Dataset, kind: str,
         except (TransformError, KeyError) as e:
             raise DatasetError(str(e)) from e
         except Exception as e:
-            raise DatasetError(f"Step failed: {str(getattr(e, 'orig', e)).splitlines()[0]}") from e
+            raise DatasetError(f"Step failed: {client_message(e)}") from e
         wh.rebuild_view(db, conn, ws.schema_name, ds)
         wh.refresh_stats(conn, ws.schema_name, ds)
         recheck_lookups(db, conn, ws, ds)
@@ -400,12 +443,13 @@ def save_query_table(db: Session, ws: m.Workspace, name: str, sql: str, dataset:
             t.set("db", exp.to_identifier(ws.schema_name, quoted=True))
     clean = tree.sql(dialect="postgres")
     engine = get_engine()
-    with engine.begin() as conn:
+    # the probe runs the user's SQL: on the read-only path, never as the owner login (security review S1)
+    with readonly_connection(ws.schema_name) as conn:
         try:
             res = conn.execute(text(f"SELECT * FROM ({clean}) _probe LIMIT 0"))
             cursor_desc = res.cursor.description
         except Exception as e:
-            raise DatasetError(f"SQL error: {str(getattr(e, 'orig', e)).splitlines()[0]}") from e
+            raise DatasetError(f"SQL error: {client_message(e)}") from e
     names = [d.name for d in cursor_desc]
     bad = [n for n in names if not is_ident(n)]
     if bad:
@@ -431,11 +475,18 @@ def save_query_table(db: Session, ws: m.Workspace, name: str, sql: str, dataset:
         conn.execute(text(f"DROP VIEW IF EXISTS {q(ws.schema_name)}.{q(ds.slug)} CASCADE"))
         wh.rebuild_view(db, conn, ws.schema_name, ds)
         wh.rebuild_query_tables(db, conn, ws.schema_name, ws.id)
-        wh.refresh_stats(conn, ws.schema_name, ds)
         recheck_lookups(db, conn, ws, ds)
     ds.default_date_column = _detect_default_date(ds)
     ds.last_refreshed_at = datetime.now(timezone.utc)
     db.commit()
+    # counting runs the view (the user's SQL), so it happens after the commit, on the read-only path (security review S1)
+    try:
+        with readonly_connection(ws.schema_name) as conn:
+            ds.row_count = int(conn.execute(text(f"SELECT count(*) FROM {q(ws.schema_name)}.{q(ds.slug)}")).scalar() or 0)
+        db.commit()
+    except Exception as e:  # the table is saved; only its row count is missing
+        db.rollback()
+        log.warning("Could not count the rows of query table %s: %s", ds.slug, e.__class__.__name__)
     return ds
 
 
@@ -481,7 +532,7 @@ def read_rows(ws: m.Workspace, ds: m.Dataset, page: int, page_size: int, search:
     w = f" WHERE {' AND '.join(where)}" if where else ""
     order = f" ORDER BY {q(sort)} {'DESC' if desc else 'ASC'} NULLS LAST" if sort in names else ""
     page_size = max(1, min(page_size, 500))
-    with get_engine().connect() as conn:
+    with readonly_connection(ws.schema_name) as conn:   # a query table's view runs the user's SQL (security review S1)
         total = conn.execute(text(f"SELECT count(*) FROM {q(ws.schema_name)}.{q(ds.slug)}{w}"), params).scalar()
         rows = conn.execute(text(f"SELECT {', '.join(q(c.name) for c in cols)} FROM {q(ws.schema_name)}.{q(ds.slug)}{w}{order} "
                                  f"LIMIT {page_size} OFFSET {max(0, page) * page_size}"), params).all()
@@ -492,7 +543,8 @@ def read_rows(ws: m.Workspace, ds: m.Dataset, page: int, page_size: int, search:
 def profile_dataset(ws: m.Workspace, ds: m.Dataset) -> dict:
     tbl = f"{q(ws.schema_name)}.{q(ds.slug)}"
     out = []
-    with get_engine().connect() as conn:
+    # a query table's view runs the user's SQL: read-only path (security review S1); profiling a big table is slower
+    with readonly_connection(ws.schema_name, timeout_ms=max(get_settings().query_timeout_ms, 60000)) as conn:
         total = conn.execute(text(f"SELECT count(*) FROM {tbl}")).scalar() or 0
         for c in ds.columns:
             col = q(c.name)

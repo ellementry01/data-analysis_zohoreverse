@@ -7,6 +7,8 @@ os.environ.setdefault("DATABASE_URL", os.environ.get("TEST_DATABASE_URL", "postg
 os.environ["ENABLE_SCHEDULER"] = "false"
 os.environ["ASSISTANT_RATE_PER_MINUTE"] = "0"   # the per-person limit has its own tests (test_phase8.py)
 os.environ["ASSISTANT_RATE_PER_HOUR"] = "0"
+for _limit in ("LOGIN_RATE_PER_MINUTE", "SQL_RATE_PER_MINUTE", "EXPORT_RATE_PER_MINUTE"):   # tested in test_security_s2_s4_s8_s9
+    os.environ[_limit] = "0"
 os.environ.setdefault("TODAY_OVERRIDE", "2026-10-17")
 import tempfile  # noqa: E402
 os.environ.setdefault("UPLOAD_DIR", os.path.join(tempfile.gettempdir(), "ellementry_test_uploads"))

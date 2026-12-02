@@ -1,7 +1,8 @@
 """Sign-in with Google Workspace (OpenID Connect, authorisation code flow with PKCE), sessions and API tokens.
 
-Flow: /api/auth/login stores a state, nonce and PKCE verifier and sends the browser to Google, limited to the company
-domain (hd). Google redirects to /api/auth/callback; the code is exchanged server-side (with the client secret and the
+Flow: /api/auth/login stores a state, nonce and PKCE verifier, puts the state in a short-lived HttpOnly SameSite=Lax
+cookie (the callback must come back with the same state: login CSRF, S8) and sends the browser to Google, limited to
+the company domain (hd). Sign-in starts are rate-limited per client IP (LOGIN_RATE_PER_MINUTE). Google redirects to /api/auth/callback; the code is exchanged server-side (with the client secret and the
 verifier) for an ID token, whose RS256 signature is checked against Google's published keys and whose claims are
 checked: issuer, audience (our client id), expiry, nonce, email verified, and the hosted domain. A session is then
 created: the browser gets a random token in an HttpOnly cookie; the database keeps only its SHA-256.
@@ -28,6 +29,7 @@ GOOGLE_TOKEN = "https://oauth2.googleapis.com/token"
 GOOGLE_JWKS = "https://www.googleapis.com/oauth2/v3/certs"
 ISSUERS = {"https://accounts.google.com", "accounts.google.com"}
 SESSION_COOKIE = "ellementry_session"
+LOGIN_STATE_COOKIE = "ellementry_login_state"
 LOGIN_TTL = timedelta(minutes=10)
 CLOCK_SKEW_S = 120
 LOCAL_HOSTS = {"localhost", "127.0.0.1", "::1"}
@@ -100,7 +102,9 @@ def redirect_uri(s: Settings | None = None) -> str:
 
 # ----------------------------------------------------------------------------------------------- the Google flow
 
-def begin_login(db: Session, next_path: str | None) -> str:
+def begin_login(db: Session, next_path: str | None) -> tuple[str, str]:
+    """Returns (Google's sign-in address, the state). The caller also puts the state in a short-lived HttpOnly cookie
+    (LOGIN_STATE_COOKIE), so the callback only completes in the browser that started the sign-in (login CSRF, S8)."""
     s = get_settings()
     db.query(m.LoginState).filter(m.LoginState.created_at < now() - LOGIN_TTL).delete()
     state, nonce, verifier = new_token(), new_token(), secrets.token_urlsafe(64)
@@ -110,7 +114,7 @@ def begin_login(db: Session, next_path: str | None) -> str:
               "scope": "openid email profile", "state": state, "nonce": nonce,
               "code_challenge": _b64url(hashlib.sha256(verifier.encode()).digest()), "code_challenge_method": "S256",
               "hd": s.google_allowed_domain, "prompt": "select_account"}
-    return f"{GOOGLE_AUTH}?{urlencode(params)}"
+    return f"{GOOGLE_AUTH}?{urlencode(params)}", state
 
 
 def exchange_code(code: str, verifier: str) -> dict:
@@ -181,8 +185,12 @@ def verify_id_token(id_token: str, nonce: str) -> dict:
     return claims
 
 
-def complete_login(db: Session, state: str, code: str, ip: str = "", user_agent: str = "") -> tuple[m.User, str, str]:
-    """Finish a sign-in: returns (user, session token for the cookie, path to go to)."""
+def complete_login(db: Session, state: str, code: str, ip: str = "", user_agent: str = "",
+                   browser_state: str | None = None) -> tuple[m.User, str, str]:
+    """Finish a sign-in: returns (user, session token for the cookie, path to go to). `browser_state` is the state
+    cookie set when this browser started the sign-in; it must match (login CSRF, S8)."""
+    if not state or not browser_state or not secrets.compare_digest(browser_state.encode(), state.encode()):
+        raise AuthError("The sign-in could not be matched to this browser. Please sign in again.")
     st = db.get(m.LoginState, state or "")
     if not st:
         raise AuthError("This sign-in link has expired or was already used. Please sign in again.")

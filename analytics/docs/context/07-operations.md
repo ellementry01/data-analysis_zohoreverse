@@ -46,7 +46,7 @@ docker compose ps
 | `USD_INR_RATE` | 88 | Converts the per-token prices (USD) into the rupee estimates in `ai_usage` |
 | `AI_PRICES_JSON` | unset | Overrides the built-in model prices in `services/ai_usage.py` (USD per million tokens) |
 | `ASSISTANT_DASHBOARD_CHAT`, `ASSISTANT_AGENT_LOOP`, `ASSISTANT_MEMORY`, `ASSISTANT_GLOBAL`, `ASSISTANT_SCHEDULED` | false | Assistant features, switched on phase by phase (`docs/AI_ASSISTANTS_PLAN.md`); reported in `/api/me`. `ASSISTANT_DASHBOARD_CHAT=true` and `ASSISTANT_AGENT_LOOP=true` are set in `analytics/.env` since 2026-11-07, `ASSISTANT_MEMORY=true` since Phase 4 (admins only), `ASSISTANT_DATA_ISSUES=true` since Phase 5, `ASSISTANT_GLOBAL=true` since Phase 6 (admins only), `ASSISTANT_SCHEDULED=true` since Phase 7 (admins only); a copy of the `.env` from before is in `backups/` |
-| `AUTH_MODE` | `dev` | `dev` (header identity, localhost only) or `google` (company sign-in); see "Company sign-in" below |
+| `AUTH_MODE` | `dev` (`google` in the Docker image and compose) | `dev` (header identity, loopback clients only) or `google` (company sign-in); see "Company sign-in" below |
 | `PUBLIC_BASE_URL` | `http://localhost:8000` | Where users reach the app; Google redirects to `<this>/api/auth/callback`; must be https outside localhost |
 | `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` / `GOOGLE_ALLOWED_DOMAIN` | unset | The OAuth client (secret: env only) and the company domain allowed to sign in |
 | `SESSION_HOURS` / `SESSION_IDLE_HOURS` | 12 / 4 | Session lifetime and idle sign-out |
@@ -56,7 +56,17 @@ docker compose ps
 | `TODAY_OVERRIDE` | unset | Pins "today", e.g. `2026-10-17`, for the tests and ground truth |
 | `ENABLE_SCHEDULER` | true | |
 | `ENABLE_WORKER` | true | Run the background job queue inside the app's scheduler; set false when a separate `python -m app.worker` process runs it |
-| `CORS_ORIGINS` | the :5173 origins | |
+| `CORS_ORIGINS` | unset: the :5173 origins in dev mode, none in google mode | |
+| `DEV_ALLOWED_CLIENTS` | empty | Dev mode serves loopback clients only (S4); extra addresses / networks, e.g. a Docker bridge |
+| `CONNECTOR_ALLOWED_HOSTS` | unset: `localhost,127.0.0.1,::1` in dev mode, none in google mode | Loopback / private hosts connectors may reach (S2); set `localhost` on a server with a local warehouse |
+| `CONNECTOR_REQUIRE_AUTH` | `scram-sha-256` | libpq `require_auth` for PostgreSQL connectors (empty = off) |
+| `ELLEMENTRY_CONN_<NAME>_HOST` / `_USER` (/ `_PORT` / `_DATABASE`) | unset | The server a connector password variable may be sent to (S2); required in google mode |
+| `LOGIN_RATE_PER_MINUTE` | 20 | Sign-in starts per client IP (0 = off) |
+| `SQL_RATE_PER_MINUTE` | 60 | SQL console queries per person |
+| `EXPORT_RATE_PER_MINUTE` | 20 | CSV / Excel exports per person |
+| `UPLOAD_MAX_AGE_HOURS` | 24 | Uploads not imported are deleted after this long (0 = keep) |
+| `MAX_CONCURRENT_UPLOADS` | 2 | Uploads held in memory at once per process |
+| `FORWARDED_ALLOW_IPS` | `127.0.0.1` | Read by uvicorn: the reverse proxy allowed to set X-Forwarded-For / -Proto |
 
 ## Phase 8 operations (2026-11-10)
 - **Server processes:** `WEB_CONCURRENCY` (docker-compose, default 4). Each process has two pools (the app's own login and the read-only one) of `DB_POOL_SIZE` 5 + `DB_MAX_OVERFLOW` 5, waiting `DB_POOL_TIMEOUT_S` 20 s: 4 x 2 x 10 = 80 connections at most, under PostgreSQL's 100. Raise processes and pools together.
