@@ -126,21 +126,31 @@ def view_sql(schema: str, ds: m.Dataset) -> str:
     return f"SELECT {', '.join(parts)} FROM {q(schema)}.{q(raw_table(ds.slug))}"
 
 
-def _create_view(conn: Connection, schema: str, name: str, sql: str) -> None:
-    conn.execute(text(f"CREATE OR REPLACE VIEW {q(schema)}.{q(name)} AS {sql}"))
+def _create_view(conn: Connection, schema: str, name: str, sql: str, invoker: bool = False) -> None:
+    """invoker: a query table's view (the user's SQL) is created WITH (security_invoker = true) (PostgreSQL 15+), so
+    whoever reads it needs SELECT on what it reads, instead of borrowing the owner login's rights (security review S1).
+    The read-only login has SELECT on every table and view of the workspace schemas (grant_reader, default privileges)."""
+    opts = " WITH (security_invoker = true)" if invoker and _supports_security_invoker(conn) else ""
+    conn.execute(text(f"CREATE OR REPLACE VIEW {q(schema)}.{q(name)}{opts} AS {sql}"))
+
+
+def _supports_security_invoker(conn: Connection) -> bool:
+    version = getattr(conn.dialect, "server_version_info", None) or (0,)
+    return version >= (15,)
 
 
 def rebuild_view(db: Session, conn: Connection, schema: str, ds: m.Dataset) -> None:
     sql = ds.query_sql if ds.kind == "query_table" else view_sql(schema, ds)
+    invoker = ds.kind == "query_table"
     sp = conn.begin_nested()
     try:
-        _create_view(conn, schema, ds.slug, sql)
+        _create_view(conn, schema, ds.slug, sql, invoker)
         sp.commit()
         return
     except Exception:  # column removed/retyped -> must drop and rebuild dependants
         sp.rollback()
     conn.execute(text(f"DROP VIEW IF EXISTS {q(schema)}.{q(ds.slug)} CASCADE"))
-    _create_view(conn, schema, ds.slug, sql)
+    _create_view(conn, schema, ds.slug, sql, invoker)
     rebuild_query_tables(db, conn, schema, ds.workspace_id, skip=ds.id)
 
 
@@ -155,7 +165,7 @@ def rebuild_query_tables(db: Session, conn: Connection, schema: str, workspace_i
         for d in pending:
             sp = conn.begin_nested()
             try:
-                _create_view(conn, schema, d.slug, d.query_sql)
+                _create_view(conn, schema, d.slug, d.query_sql, invoker=True)
                 sp.commit()
             except Exception as e:
                 sp.rollback()
@@ -211,6 +221,8 @@ def apply_transforms(conn: Connection, schema: str, ds: m.Dataset) -> list[str]:
 
 
 def refresh_stats(conn: Connection, schema: str, ds: m.Dataset) -> None:
+    if ds.kind == "query_table":
+        return  # counting runs the user's SQL: done on the read-only path after the commit (datasets.save_query_table)
     ds.row_count = int(conn.execute(text(f"SELECT count(*) FROM {q(schema)}.{q(ds.slug)}")).scalar() or 0)
 
 

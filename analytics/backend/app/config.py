@@ -113,7 +113,32 @@ class Settings(BaseSettings):
     today_override: str | None = None
     # The business day is India's (2 Dec 2026 review: on a UTC server date.today() rolled over at 05:30 IST).
     app_timezone: str = "Asia/Kolkata"
-    cors_origins: str = "http://localhost:5173,http://127.0.0.1:5173"
+    # Browser origins allowed to call the API from another site. Unset: the Vite dev server (localhost:5173) in dev mode,
+    # nobody in google mode (the built UI is served by the app itself, same origin). Set explicitly to override.
+    cors_origins: str | None = None
+
+    # Security review S4: in dev mode only requests from this PC (loopback) are served. Extra client addresses or
+    # networks (comma-separated, e.g. the Docker bridge "172.16.0.0/12") may be allowed here for local Docker use.
+    dev_allowed_clients: str = ""
+
+    # Security review S2: database connectors. Hosts that may be reached although they are loopback, link-local or
+    # private (comma-separated host names, IP addresses or networks). Unset: "localhost,127.0.0.1,::1" in dev mode
+    # (the laptop's warehouse connector), nothing in google mode (set e.g. CONNECTOR_ALLOWED_HOSTS=localhost on the
+    # server to keep a warehouse on the same machine reachable).
+    connector_allowed_hosts: str | None = None
+    # libpq's require_auth for PostgreSQL connectors (libpq 16+), so a fake server can't ask for a cleartext password.
+    # Empty switches it off (only for a source that can't do SCRAM).
+    connector_require_auth: str = "scram-sha-256"
+
+    # Security review S8/S9: in-memory limits (per server process; 0 = no limit).
+    login_rate_per_minute: int = 20      # /api/auth/login per client IP
+    sql_rate_per_minute: int = 60        # the SQL console, per person
+    export_rate_per_minute: int = 20     # CSV / Excel exports, per person
+    # Uploaded files waiting to be imported are deleted after this many hours (at start-up and every hour; 0 = keep).
+    upload_max_age_hours: int = 24
+    # Uploads held in memory at once by one server process (each up to MAX_UPLOAD_MB); more get a 429 "try again".
+    max_concurrent_uploads: int = 2
+
     enable_scheduler: bool = True
     # The background job queue (services/jobs.py) runs inside the app's scheduler unless this is false (for example
     # when a separate `python -m app.worker` process runs it).
@@ -123,6 +148,21 @@ class Settings(BaseSettings):
 @lru_cache
 def get_settings() -> Settings:
     return Settings()
+
+
+def cors_origin_list(s: Settings) -> list[str]:
+    """CORS origins: the explicit setting, else the Vite dev server in dev mode and none in google mode (S9)."""
+    if s.cors_origins is not None:
+        return [o.strip() for o in s.cors_origins.split(",") if o.strip()]
+    return [] if s.auth_mode == "google" else ["http://localhost:5173", "http://127.0.0.1:5173"]
+
+
+def connector_allowed_host_list(s: Settings) -> list[str]:
+    """Loopback / private connector hosts allowed (S2): the setting, else localhost in dev mode, none in google mode."""
+    raw = s.connector_allowed_hosts
+    if raw is None:
+        raw = "" if s.auth_mode == "google" else "localhost,127.0.0.1,::1"
+    return [h.strip().lower() for h in raw.split(",") if h.strip()]
 
 
 def today():

@@ -9,11 +9,12 @@ from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from .. import models as m
-from ..db import get_engine, get_session
+from ..db import get_session
 from ..deps import current_user, dataset_of, editor, viewer
 from ..serializers import connector_out, dataset_out, iso, relationship_out
 from ..services import datasets as dsvc
 from ..services.connectors import REGISTRY, ConnectorError, cap_note, get_connector, sanitize_config, sync_dataset, test_connection
+from ..services.connectors import failure as connector_failure
 from ..services.datasets import DatasetError
 from ..services.ingest import IngestError
 from ..services.naming import q
@@ -30,26 +31,39 @@ def _err(e: Exception) -> HTTPException:
 
 # ----------------------------------------------------------------------------------------------- uploads
 
+_uploads_in_memory = 0   # uploads this process is holding in memory right now (S9)
+
+
 @router.post("/uploads")
 async def upload(file: UploadFile = File(...), ws: m.Workspace = Depends(editor)):
     from ..config import get_settings
 
-    limit = get_settings().max_upload_mb * 1024 * 1024
-    chunks, total = [], 0
-    while True:
-        chunk = await file.read(1024 * 1024)
-        if not chunk:
-            break
-        total += len(chunk)
-        if total > limit:  # enforce the cap while streaming, before buffering the whole file in memory
-            raise HTTPException(400, f"File is larger than {get_settings().max_upload_mb} MB")
-        chunks.append(chunk)
-    data = b"".join(chunks)
+    global _uploads_in_memory
+    cap = get_settings().max_concurrent_uploads
+    if cap > 0 and _uploads_in_memory >= cap:   # each upload may hold up to MAX_UPLOAD_MB in memory (S9)
+        raise HTTPException(429, "Other uploads are being processed right now. Please try again in a moment.",
+                            headers={"Retry-After": "10"})
+    _uploads_in_memory += 1
     try:
-        meta = dsvc.save_upload(file.filename or "upload.csv", data)
-        return dsvc.preview_upload(meta["upload_id"], None, None)
-    except (IngestError, DatasetError) as e:
-        raise _err(e)
+        limit = get_settings().max_upload_mb * 1024 * 1024
+        chunks, total = [], 0
+        while True:
+            chunk = await file.read(1024 * 1024)
+            if not chunk:
+                break
+            total += len(chunk)
+            if total > limit:  # enforce the cap while streaming, before buffering the whole file in memory
+                raise HTTPException(400, f"File is larger than {get_settings().max_upload_mb} MB")
+            chunks.append(chunk)
+        data = b"".join(chunks)
+        del chunks
+        try:
+            meta = dsvc.save_upload(file.filename or "upload.csv", data)
+            return dsvc.preview_upload(meta["upload_id"], None, None)
+        except (IngestError, DatasetError) as e:
+            raise _err(e)
+    finally:
+        _uploads_in_memory -= 1
 
 
 @router.get("/uploads/{upload_id}/preview")
@@ -176,7 +190,8 @@ def export_dataset(ds_id: int, format: str = Query("csv", pattern="^(csv|xlsx)$"
     from ..config import get_settings
 
     limit = int(get_settings().export_row_limit)
-    with get_engine().connect() as conn:
+    # security review S1: user-defined views are read on the read-only path, never as the owner login
+    with dsvc.readonly_connection(ws.schema_name, timeout_ms=60000) as conn:
         rows = conn.execute(text(f"SELECT {', '.join(q(c.name) for c in cols)} FROM {q(ws.schema_name)}.{q(ds.slug)} "
                                  f"LIMIT {limit + 1}")).all()
     truncated = len(rows) > limit
@@ -360,7 +375,8 @@ def list_relationships(ws: m.Workspace = Depends(viewer), db: Session = Depends(
 
 
 def _rel_stats(ws: m.Workspace, a: m.Dataset, ac: str, b: m.Dataset, bc: str) -> dict:
-    with get_engine().connect() as conn:
+    # S1: the read-only path, not the owner login. 60 s: on the demo data this check takes longer than the 15 s default
+    with dsvc.readonly_connection(ws.schema_name, timeout_ms=60000) as conn:
         total, matched = conn.execute(text(
             f"SELECT count(a.{q(ac)}), count(a.{q(ac)}) FILTER (WHERE EXISTS (SELECT 1 FROM {q(ws.schema_name)}.{q(b.slug)} b WHERE b.{q(bc)} = a.{q(ac)})) "
             f"FROM {q(ws.schema_name)}.{q(a.slug)} a")).one()
@@ -460,8 +476,21 @@ def list_connectors(ws: m.Workspace = Depends(viewer), db: Session = Depends(get
     return [connector_out(c) for c in db.query(m.Connector).filter_by(workspace_id=ws.id)]
 
 
+def connector_manager(ws: m.Workspace = Depends(editor), db: Session = Depends(get_session)) -> m.Workspace:
+    """Security review S2: in google mode only platform admins create, delete or test connectors (a connector decides
+    where a stored password is sent). Dev mode (this PC only) keeps the workspace editor rule."""
+    from ..config import get_settings
+    from ..services.permissions import acting
+
+    if get_settings().auth_mode == "google":
+        u = db.get(m.User, acting(ws)[0] or "")
+        if not u or not u.is_platform_admin:
+            raise HTTPException(403, "Only platform administrators can set up database connections")
+    return ws
+
+
 @router.post("/connectors", status_code=201)
-def create_connector(body: ConnectorIn, ws: m.Workspace = Depends(editor), db: Session = Depends(get_session)):
+def create_connector(body: ConnectorIn, ws: m.Workspace = Depends(connector_manager), db: Session = Depends(get_session)):
     try:
         cfg = sanitize_config(body.kind, body.config)
     except ConnectorError as e:
@@ -480,13 +509,13 @@ def _connector(db, ws, cid) -> m.Connector:
 
 
 @router.delete("/connectors/{cid}", status_code=204)
-def delete_connector(cid: int, ws: m.Workspace = Depends(editor), db: Session = Depends(get_session)):
+def delete_connector(cid: int, ws: m.Workspace = Depends(connector_manager), db: Session = Depends(get_session)):
     db.delete(_connector(db, ws, cid))
     db.commit()
 
 
 @router.post("/connectors/{cid}/test")
-def test_connector(cid: int, ws: m.Workspace = Depends(editor), db: Session = Depends(get_session)):
+def test_connector(cid: int, ws: m.Workspace = Depends(connector_manager), db: Session = Depends(get_session)):
     c = _connector(db, ws, cid)
     try:
         res = test_connection(c)
@@ -503,7 +532,7 @@ def connector_tables(cid: int, ws: m.Workspace = Depends(editor), db: Session = 
     except ConnectorError as e:
         raise _err(e)
     except Exception as e:
-        raise HTTPException(400, f"Could not list tables: {str(getattr(e, 'orig', e)).splitlines()[0]}")
+        raise HTTPException(400, f"Could not list tables. {connector_failure(e, f'tables of connector {cid}')}")
 
 
 @router.get("/connectors/{cid}/preview")
@@ -513,7 +542,7 @@ def connector_preview(cid: int, table: str, schema: str | None = None, ws: m.Wor
     except ConnectorError as e:
         raise _err(e)
     except Exception as e:
-        raise HTTPException(400, f"Could not read table: {str(getattr(e, 'orig', e)).splitlines()[0]}")
+        raise HTTPException(400, f"Could not read the table. {connector_failure(e, f'preview of connector {cid}')}")
     return {"columns": [str(c) for c in df.columns], "rows": [[to_jsonable(v) for v in r] for r in df.itertuples(index=False)]}
 
 
@@ -533,7 +562,7 @@ def connector_import(cid: int, body: ConnectorImportIn, ws: m.Workspace = Depend
         except ConnectorError as e:
             raise _err(e)
         except Exception as e:
-            raise HTTPException(400, f"Could not read {t['table']}: {str(getattr(e, 'orig', e)).splitlines()[0]}")
+            raise HTTPException(400, f"Could not read {t['table']}. {connector_failure(e, f'import from connector {cid}')}")
         info = {"connector_id": c.id, "connector_name": c.name, "source_schema": t.get("schema"), "source_table": t["table"]}
         try:
             types = conn.column_types(t.get("schema"), t["table"])

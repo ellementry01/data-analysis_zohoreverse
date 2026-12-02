@@ -50,8 +50,44 @@ def resolve_period_end(value: str, today=None) -> str:
     return v
 
 
+OWNER_ROLE = "dw_owner"
+WAREHOUSE_SCHEMAS = ["meta", "ref", "raw", "stg", "core", "mart", "insight", "app"]     # as in sql/995_roles.sql
+NOT_OWNED_SQL = """
+SELECT (SELECT count(*) FROM pg_namespace WHERE nspname = ANY(%(s)s) AND nspowner <> %(o)s::regrole)
+     + (SELECT count(*) FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+        WHERE n.nspname = ANY(%(s)s) AND c.relkind IN ('r','p','v','m','f','S','c') AND c.relowner <> %(o)s::regrole)
+     + (SELECT count(*) FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+        WHERE n.nspname = ANY(%(s)s) AND p.proowner <> %(o)s::regrole)"""
+
+
+def use_owner_role(conn) -> str:
+    """Security review S7 (2 Dec 2026): build as dw_owner, so the stg tables re-created on every run (and any new view or
+    function) are owned by dw_owner, not by the login the job uses (postgres on the laptop, through pgpass).
+    Only when it is safe: the login may become dw_owner (a superuser, or a member of it) and every warehouse object already
+    belongs to dw_owner (sql/995_roles.sql applied). Otherwise the build runs as the login, exactly as before, with a note:
+    as dw_owner it could not replace a view someone else owns, and the run would fail.
+    The SET ROLE is committed, so it holds for the whole connection (a later rollback does not undo it).
+    Returns the role the build runs as."""
+    me, exists = conn.execute("SELECT current_user, EXISTS (SELECT 1 FROM pg_roles WHERE rolname = %s)",
+                              (OWNER_ROLE,)).fetchone()
+    if me == OWNER_ROLE or not exists or not conn.execute("SELECT pg_has_role(current_user, %s, 'MEMBER')",
+                                                         (OWNER_ROLE,)).fetchone()[0]:
+        conn.rollback()
+        return me
+    not_owned = conn.execute(NOT_OWNED_SQL, {"s": WAREHOUSE_SCHEMAS, "o": OWNER_ROLE}).fetchone()[0]
+    if not_owned:
+        conn.rollback()
+        print(f"  note: {not_owned} warehouse object(s) are not owned by {OWNER_ROLE}, so the build runs as {me}. "
+              f"Apply sql/995_roles.sql to fix the owners; the build then runs as {OWNER_ROLE}.")
+        return me
+    conn.execute(sql.SQL("SET ROLE {}").format(sql.Identifier(OWNER_ROLE)))
+    conn.commit()
+    return OWNER_ROLE
+
+
 def run(dbname: str, started_by: str) -> int:
     with psycopg.connect(dbname=dbname, autocommit=False) as conn:
+        use_owner_role(conn)
         s = dict(conn.execute("SELECT setting_key, setting_value FROM meta.pipeline_setting").fetchall())
         conn.rollback()
         start, end = s["prototype_period_start"], resolve_period_end(s["prototype_period_end"])

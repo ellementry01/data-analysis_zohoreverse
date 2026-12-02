@@ -14,7 +14,7 @@ from ..config import get_settings
 from ..db import get_session
 from ..deps import admin, current_user, platform_admin
 from ..serializers import iso
-from ..services import audit, auth
+from ..services import audit, auth, throttle
 from ..services.dashboards import DOMAINS
 from ..services.permissions import ROLE_ORDER, TARGET_TYPES
 
@@ -32,10 +32,23 @@ def auth_config():
 
 
 @router.get("/api/auth/login")
-def login(next: str = "/", db: Session = Depends(get_session)):
-    if get_settings().auth_mode != "google":
+def login(request: Request, next: str = "/", db: Session = Depends(get_session)):
+    s = get_settings()
+    if s.auth_mode != "google":
         return RedirectResponse(auth.safe_next(next), status_code=302)
-    return RedirectResponse(auth.begin_login(db, next), status_code=302)
+    ip = audit.client_ip(request)
+    wait = throttle.login.hit(ip or "unknown", s.login_rate_per_minute)   # S8: per client IP, in memory
+    if wait:
+        audit.record("anonymous", "rate_limited", target="sign-in", detail={"limit": s.login_rate_per_minute}, ip=ip)
+        resp = _page("Too many sign-in attempts", "Please wait a minute and try again.", 429)
+        resp.headers["Retry-After"] = str(int(wait) + 1)
+        return resp
+    url, state = auth.begin_login(db, next)
+    resp = RedirectResponse(url, status_code=302)
+    # S8 (login CSRF): the callback must come back to the browser that started the sign-in
+    resp.set_cookie(auth.LOGIN_STATE_COOKIE, state, max_age=int(auth.LOGIN_TTL.total_seconds()), httponly=True,
+                    secure=auth.secure_cookies(s), samesite="lax", path="/api/auth")
+    return resp
 
 
 def _page(title: str, message: str, status: int = 200) -> HTMLResponse:
@@ -57,7 +70,8 @@ def callback(request: Request, code: str | None = None, state: str | None = None
         audit.record("anonymous", "sign_in_failed", detail={"reason": error or "missing code"}, ip=ip)
         return _page("Sign-in cancelled", "Google did not complete the sign-in.", 400)
     try:
-        user, token, next_path = auth.complete_login(db, state, code, ip, request.headers.get("user-agent", ""))
+        user, token, next_path = auth.complete_login(db, state, code, ip, request.headers.get("user-agent", ""),
+                                                     browser_state=request.cookies.get(auth.LOGIN_STATE_COOKIE))
     except auth.AuthError as e:
         db.rollback()
         audit.record("anonymous", "sign_in_failed", detail={"reason": str(e)}, ip=ip)
@@ -66,6 +80,7 @@ def callback(request: Request, code: str | None = None, state: str | None = None
     resp = RedirectResponse(next_path, status_code=302)
     resp.set_cookie(auth.SESSION_COOKIE, token, max_age=s.session_hours * 3600, httponly=True,
                     secure=auth.secure_cookies(s), samesite="lax", path="/")
+    resp.delete_cookie(auth.LOGIN_STATE_COOKIE, path="/api/auth")
     return resp
 
 

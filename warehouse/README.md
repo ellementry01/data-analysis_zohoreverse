@@ -299,6 +299,31 @@ Without `DW_TEST_DATABASE` only the pure tests run (the database tests are skipp
 Raw tables hold customer PII exactly as exported. Give dashboards and agents access to `mart`
 (and `core` if needed) only, never to `raw`.
 
+### Roles and owners (`sql/995_roles.sql`, schema 2.31)
+`995_roles.sql` holds the roles and grants in code (security review S7): `ellementry_metrics` may connect and
+SELECT every `mart` view (new ones through `dw_owner`'s default privileges) and nothing else; `ellementry_app` keeps
+the `app` schema; PUBLIC loses CONNECT and every warehouse schema. It also gives every warehouse object to `dw_owner`.
+It creates missing roles without a password (set one with `\password`, or use peer authentication), and must run as a
+superuser. It is safe to run again: do so after any migration applied as `postgres`, so new objects go to `dw_owner`.
+
+The transform keeps the owners right: when the login may become `dw_owner` (a superuser such as `postgres`, or a member)
+and every warehouse object already belongs to `dw_owner`, it runs `SET ROLE dw_owner` before building, so the `stg`
+tables it re-creates and any new view are `dw_owner`'s. Otherwise it builds as the login, as before, and prints a note.
+
+## On the Linux server
+- Run the daily job and `dw.py` as a dedicated system user (e.g. `ellementry`), never as root, and connect to
+  PostgreSQL as `dw_owner` (peer authentication: no password file needed).
+- Set `umask 077` for that user (in the systemd unit: `UMask=0077`), so exports, logs and backups are readable by it
+  only. On Linux `dw.py backup` already makes a new backup folder 0700 and the dump 0600, and `loader.inbox_sync`
+  does the same for what it files under `exports/` (`_originals`, `_collected`, the filed copies, a new `MANIFEST.tsv`).
+- Encrypt a backup before any copy leaves the server (it holds customer data). With `age` (the private key is kept off
+  the server):
+  ```bash
+  age -r age1...recipient-public-key... -o ellementry_dw_2026-12-02.dump.age ellementry_dw_2026-12-02.dump
+  # or with gpg:  gpg --encrypt --recipient backups@example.com ellementry_dw_2026-12-02.dump
+  ```
+  Copy only the `.age` / `.gpg` file; restore with `age -d -i key.txt -o x.dump x.dump.age`, then `pg_restore`.
+
 ## Context registers (v2.0)
 
 The knowledge that used to live only in people's heads is data:

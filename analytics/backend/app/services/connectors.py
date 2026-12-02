@@ -4,12 +4,27 @@ Extensible registry: each connector kind knows how to build a SQLAlchemy URL and
 Credentials: a connector stores host/database/user plus EITHER the name of an environment variable
 holding the password (`password_env`) OR a password encrypted with ELLEMENTRY_SECRET_KEY (Fernet). Plaintext
 passwords are never persisted, and never returned by the API. PostgreSQL also honours pgpass.conf.
+
+Security review S2 (2 Dec 2026):
+* A password variable is tied to the server it is for: ELLEMENTRY_CONN_<NAME>_PASSWORD may only be sent to the host and
+  user in ELLEMENTRY_CONN_<NAME>_HOST and ELLEMENTRY_CONN_<NAME>_USER (and _PORT / _DATABASE when those are set). In
+  google mode a variable without _HOST and _USER is refused; in dev mode (this PC only) it is allowed with a warning.
+* Loopback, link-local and private addresses are refused unless CONNECTOR_ALLOWED_HOSTS lists them (default: localhost
+  in dev mode, nothing in google mode). Host names are resolved and every address checked; PostgreSQL connects to the
+  checked address (libpq hostaddr), so a name can't resolve differently a moment later.
+* PostgreSQL connectors require SCRAM authentication (libpq require_auth), so a fake server can't ask for the password
+  in clear text.
+* Connection errors reach the client as a generic message with a reference; the details go to the server log.
+* In google mode only platform admins create, delete or test connectors (routers/data.py).
 """
 from __future__ import annotations
 
+import ipaddress
 import logging
 import os
 import re
+import socket
+import uuid
 from datetime import datetime, timezone
 from urllib.parse import quote_plus
 
@@ -73,9 +88,115 @@ def _env_value(name: str) -> str | None:
     return dotenv_values(os.path.join(BACKEND_DIR, ".env")).get(name)
 
 
-def _password(cfg: dict) -> str | None:
+# ----------------------------------------------------------------------------------------------- S2: where a connector goes
+
+def target(kind: str, cfg: dict) -> dict:
+    """The server a connector reaches: host (lower case), port, database and user."""
+    c = cfg or {}
+    if kind == "sqlalchemy":
+        from sqlalchemy.engine import make_url
+
+        try:
+            u = make_url(c.get("url") or "")
+        except Exception as e:  # noqa: BLE001
+            raise ConnectorError("Provide a SQLAlchemy URL such as mysql+pymysql://user@host/db") from e
+        return {"host": (u.host or "localhost").lower(), "port": u.port, "database": u.database, "user": u.username}
+    try:
+        port = int(c.get("port") or 5432)
+    except (TypeError, ValueError) as e:
+        raise ConnectorError("The port must be a number") from e
+    return {"host": str(c.get("host") or "localhost").strip().lower(), "port": port, "database": c.get("database"),
+            "user": c.get("user")}
+
+
+def _strict() -> bool:
+    from ..config import get_settings
+
+    return get_settings().auth_mode == "google"
+
+
+def _internal(ip) -> bool:
+    if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped:
+        ip = ip.ipv4_mapped
+    return not ip.is_global or ip.is_multicast
+
+
+def _listed(host: str, ip, allowed: list[str]) -> bool:
+    if host in allowed:
+        return True
+    for a in allowed:
+        try:
+            if ip in ipaddress.ip_network(a.strip("[]"), strict=False):
+                return True
+        except ValueError:      # a host name in the list
+            continue
+    return False
+
+
+def check_host(host: str | None, resolve_required: bool = False) -> str | None:
+    """Refuse loopback, link-local and private addresses unless CONNECTOR_ALLOWED_HOSTS lists them. Returns the checked
+    address to connect to, or None when the host is allow-listed by name or could not be resolved (the driver then
+    fails to resolve it too)."""
+    from ..config import connector_allowed_host_list, get_settings
+
+    h = (host or "localhost").strip().lower()
+    if h.startswith("/"):                    # a Unix socket directory: this machine
+        h = "localhost"
+    h = h.strip("[]")
+    allowed = connector_allowed_host_list(get_settings())
+    if h in allowed:
+        return None
+    try:
+        ips = [ipaddress.ip_address(h.split("%")[0])]
+    except ValueError:
+        try:
+            ips = list(dict.fromkeys(ipaddress.ip_address(i[4][0].split("%")[0])
+                                     for i in socket.getaddrinfo(h, None, proto=socket.IPPROTO_TCP)))
+        except (OSError, UnicodeError, ValueError) as e:
+            if resolve_required:
+                raise ConnectorError(f"The host {host} could not be found") from e
+            return None
+    for ip in ips:
+        if _internal(ip) and not _listed(h, ip, allowed):
+            raise ConnectorError(f"The host {host} is a local or private network address, which connectors may not "
+                                 "reach unless CONNECTOR_ALLOWED_HOSTS lists it")
+    return str(ips[0]) if ips else None
+
+
+def _binding_base(name: str) -> str:
+    return name[: -len("_PASSWORD")] if name.endswith("_PASSWORD") else name
+
+
+def check_binding(name: str, tgt: dict) -> None:
+    """A password variable may only go to the host and user it was configured for (ELLEMENTRY_CONN_<NAME>_HOST/_USER,
+    optionally _PORT/_DATABASE). Unbound variables are refused in google mode and allowed with a warning in dev mode."""
+    base = _binding_base(name)
+    bound = {k: (_env_value(f"{base}_{k.upper()}") or "").strip() for k in ("host", "user", "port", "database")}
+    if not bound["host"] or not bound["user"]:
+        if _strict():
+            raise ConnectorError(f"The password variable {name} is not tied to a server: set {base}_HOST and {base}_USER "
+                                 "(and optionally _PORT and _DATABASE) next to it")
+        log.warning("Password variable %s is not tied to a server (set %s_HOST and %s_USER)", name, base, base)
+        return
+    ok = (bound["host"].lower() == str(tgt.get("host") or "").lower() and bound["user"] == str(tgt.get("user") or "")
+          and (not bound["port"] or bound["port"] == str(tgt.get("port") or ""))
+          and (not bound["database"] or bound["database"] == str(tgt.get("database") or "")))
+    if not ok:
+        raise ConnectorError(f"The password variable {name} is tied to another server or user and can't be used here")
+
+
+def failure(e: Exception, what: str) -> str:
+    """A generic message for the client; the database's own text goes to the server log only (S2/S8)."""
+    ref = uuid.uuid4().hex[:8]
+    detail = str(getattr(e, "orig", e)).strip()
+    log.warning("Connector %s failed (reference %s): %s", what, ref, detail.splitlines()[0][:500] if detail else type(e).__name__)
+    return f"The source database could not be reached or refused the request (reference {ref}; details in the server log)"
+
+
+def _password(cfg: dict, kind: str = "postgresql") -> str | None:
     if cfg.get("password_env"):
         _check_env_name(cfg["password_env"])
+        check_binding(cfg["password_env"], target(kind, cfg))
         val = _env_value(cfg["password_env"])
         if val is None:
             raise ConnectorError(f"Environment variable {cfg['password_env']} is not set")
@@ -99,7 +220,11 @@ class BaseConnector:
     def url(self) -> URL | str:
         raise NotImplementedError
 
+    pinned: str | None = None
+
     def engine(self) -> Engine:
+        # S2: checked on every connection, not only when the connector was saved (DNS and settings can change)
+        self.pinned = check_host(target(self.kind, self.cfg)["host"])
         return create_engine(self.url(), pool_pre_ping=True, connect_args=self.connect_args())
 
     def connect_args(self) -> dict:
@@ -196,11 +321,15 @@ class PostgresConnector(BaseConnector):
 
     def url(self):
         c = self.cfg
-        return URL.create("postgresql+psycopg", username=c.get("user") or None, password=_password(c),
+        return URL.create("postgresql+psycopg", username=c.get("user") or None, password=_password(c, self.kind),
                           host=c.get("host") or "localhost", port=int(c.get("port") or 5432), database=c.get("database"))
 
     def connect_args(self):
-        return {"connect_timeout": 10, "options": "-c default_transaction_read_only=on -c statement_timeout=600000"}
+        args = {"connect_timeout": 10, "options": "-c default_transaction_read_only=on -c statement_timeout=600000"}
+        args.update(_require_auth())
+        if self.pinned:
+            args["hostaddr"] = self.pinned      # connect to the address that was checked (S2)
+        return args
 
     def begin_readonly(self, conn):
         conn.execute(text("SET TRANSACTION READ ONLY"))
@@ -216,13 +345,31 @@ class GenericSQLAlchemyConnector(BaseConnector):
         raw = self.cfg.get("url", "")
         if not raw or "://" not in raw:
             raise ConnectorError("Provide a SQLAlchemy URL such as mysql+pymysql://user@host/db")
-        pw = _password(self.cfg)
+        pw = _password(self.cfg, self.kind)
         if pw is not None and "@" in raw:
             scheme, rest = raw.split("://", 1)
             userinfo, host = rest.split("@", 1)
             if ":" not in userinfo:
                 raw = f"{scheme}://{userinfo}:{quote_plus(pw)}@{host}"
         return raw
+
+    def connect_args(self):
+        return _require_auth() if self.cfg.get("url", "").startswith("postgresql+psycopg:") else {}
+
+
+def _require_auth() -> dict:
+    """libpq require_auth (16+): refuse a server that asks for anything but SCRAM, e.g. a cleartext password (S2)."""
+    from ..config import get_settings
+
+    method = (get_settings().connector_require_auth or "").strip()
+    if not method:
+        return {}
+    import psycopg
+
+    if psycopg.pq.version() < 160000:
+        log.warning("libpq %s is older than 16: require_auth is not available for connectors", psycopg.pq.version())
+        return {}
+    return {"require_auth": method}
 
 
 REGISTRY: dict[str, type[BaseConnector]] = {c.kind: c for c in (PostgresConnector, GenericSQLAlchemyConnector)}
@@ -242,12 +389,16 @@ def sanitize_config(kind: str, cfg: dict) -> dict:
     out = {k: v for k, v in cfg.items() if k in allowed and v not in (None, "")}
     if out.get("password_env"):
         _check_env_name(out["password_env"])
-    if cfg.get("password"):
-        out["password_encrypted"] = encrypt_password(cfg["password"])
     if kind == "sqlalchemy" and "url" in out:
         u = out["url"]
         if "://" in u and "@" in u.split("://", 1)[1] and ":" in u.split("://", 1)[1].split("@", 1)[0]:
             raise ConnectorError("Do not put the password in the URL; use a password environment variable or saved password")
+    if cfg.get("password"):
+        out["password_encrypted"] = encrypt_password(cfg["password"])
+    tgt = target(kind, out)
+    check_host(tgt["host"])                       # S2: no loopback / private hosts unless allow-listed
+    if out.get("password_env"):
+        check_binding(out["password_env"], tgt)   # S2: the password goes only to the server it is for
     return out
 
 
@@ -267,8 +418,8 @@ def test_connection(conn: m.Connector) -> dict:
         status = "ok"
     except ConnectorError:
         raise
-    except Exception as e:
-        status = f"error: {str(getattr(e, 'orig', e)).splitlines()[0][:300]}"
+    except Exception as e:  # noqa: BLE001
+        status = f"error: {failure(e, f'test of connector {conn.id}')}"
     conn.last_tested_at = datetime.now(timezone.utc)
     conn.last_status = status
     return {"status": status}

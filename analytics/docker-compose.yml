@@ -1,7 +1,8 @@
 # Ellementry Analytics — PostgreSQL + app in containers.
 #   1. copy .env.docker.example to .env and set POSTGRES_PASSWORD (+ optional LLM / ELLEMENTRY_SECRET_KEY)
 #   2. docker compose up -d --build        ->  http://localhost:8000
-# Ports are bound to 127.0.0.1 only: the app has no password login and is meant for local use.
+# Ports are bound to 127.0.0.1 only: put a TLS reverse proxy in front for other people. The app signs people in with
+# Google (AUTH_MODE=google, the default here); see backend/.env.example for the sign-in settings.
 name: ellementry
 
 services:
@@ -46,7 +47,17 @@ services:
       LLM_MODEL: ${LLM_MODEL:-gpt-4o-mini}
       ELLEMENTRY_SECRET_KEY: ${ELLEMENTRY_SECRET_KEY:-}
       DEFAULT_USER: ${DEFAULT_USER:-owner@local}
-      CORS_ORIGINS: http://localhost:8000,http://127.0.0.1:8000
+      # Security review S4: Google sign-in by default. The app refuses to start without GOOGLE_CLIENT_ID,
+      # GOOGLE_CLIENT_SECRET, GOOGLE_ALLOWED_DOMAIN and an https PUBLIC_BASE_URL (put them in .env). AUTH_MODE=dev is
+      # for this PC only: it answers loopback clients only (inside Docker, add the bridge with DEV_ALLOWED_CLIENTS).
+      AUTH_MODE: ${AUTH_MODE:-google}
+      PUBLIC_BASE_URL: ${PUBLIC_BASE_URL:-http://localhost:8000}
+      # S9: the UI is served by the app itself (same origin), so no cross-site origins unless set.
+      CORS_ORIGINS: ${CORS_ORIGINS:-}
+      # S9: the reverse proxy's address as the container sees it (uvicorn --forwarded-allow-ips): only it may set
+      # X-Forwarded-For / -Proto, so the audit log records real client IPs. Never "*" while the port is reachable
+      # by anything but the proxy.
+      FORWARDED_ALLOW_IPS: ${FORWARDED_ALLOW_IPS:-127.0.0.1}
       MAX_UPLOAD_MB: ${MAX_UPLOAD_MB:-200}
       # The business day is IST (2 Dec 2026 review); config.today() also uses APP_TIMEZONE whatever the server's TZ.
       TZ: Asia/Kolkata

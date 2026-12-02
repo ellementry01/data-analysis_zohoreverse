@@ -80,6 +80,27 @@ def target_path(meta: dict) -> tuple[str, str, str]:
     raise SyncError(f"unknown kind {kind!r}")
 
 
+# Security review S5 (2 Dec 2026): the exports hold customer data. On Linux every folder this creates is 0700 and every file
+# it writes 0600 (shutil.copy2 would copy the inbox file's own mode, umask or not). Windows is left as it is.
+PRIVATE = os.name == "posix"
+
+
+def private_dir(path: Path) -> None:
+    """mkdir -p; on POSIX the folders it creates are 0700 (folders that exist already are not touched)."""
+    if not PRIVATE:
+        path.mkdir(parents=True, exist_ok=True)
+        return
+    for d in reversed([p for p in (path, *path.parents) if not p.exists()]):
+        d.mkdir(mode=0o700, exist_ok=True)
+        os.chmod(d, 0o700)
+
+
+def private_copy(src: Path, dest: Path) -> None:
+    shutil.copy2(src, dest)
+    if PRIVATE:
+        os.chmod(dest, 0o600)
+
+
 def collect_one(exports: Path, report: Path, meta: dict, dry_run: bool = False) -> str:
     """Keep a report the loader cannot read yet, unchanged, under exports/_collected/<source>/. No manifest line."""
     dest = exports / "_collected" / meta["source"] / report.name
@@ -94,9 +115,9 @@ def collect_one(exports: Path, report: Path, meta: dict, dry_run: bool = False) 
             return "skipped (already collected)"
     if dry_run:
         return f"would collect as {dest.relative_to(exports).as_posix()}"
-    dest.parent.mkdir(parents=True, exist_ok=True)
-    shutil.copy2(report, dest)
-    shutil.copy2(report.with_name(report.name + ".meta.json"), dest.with_name(dest.name + ".meta.json"))
+    private_dir(dest.parent)
+    private_copy(report, dest)
+    private_copy(report.with_name(report.name + ".meta.json"), dest.with_name(dest.name + ".meta.json"))
     return f"collected as {dest.relative_to(exports).as_posix()} (not loaded: no contract for this layout yet)"
 
 
@@ -113,6 +134,8 @@ def append_manifest(exports: Path, row: dict) -> None:
         if new:
             w.writeheader()
         w.writerow({c: row.get(c, "") for c in MANIFEST_COLS})
+    if new and PRIVATE:
+        os.chmod(p, 0o600)
 
 
 def file_one(exports: Path, report: Path, meta: dict, known: set[str], dry_run: bool = False) -> str:
@@ -137,15 +160,15 @@ def file_one(exports: Path, report: Path, meta: dict, known: set[str], dry_run: 
         return f"would file as {rel}"
     origin = meta.get("origin", "expand")          # "expand" (ERP export) or "portals" (Blinkit / Instamart, 30 Nov 2026)
     orig_dir = exports / "_originals" / f"{origin}_{meta['downloaded_at'][:10]}"
-    orig_dir.mkdir(parents=True, exist_ok=True)
+    private_dir(orig_dir)
     orig = orig_dir / report.name
     if orig.exists() and sha256_of(orig) != sha:
         # 2 Dec 2026 review B7: a different file of the same name the same day never replaces the copy as received:
         # keep both (the same file again is copied over itself, as before)
         orig = orig.with_name(orig.stem + f"__{sha[:8]}" + orig.suffix)
-    shutil.copy2(report, orig)
-    dest.parent.mkdir(parents=True, exist_ok=True)
-    shutil.copy2(report, dest)
+    private_copy(report, orig)
+    private_dir(dest.parent)
+    private_copy(report, dest)
     how = "daily Expand export" if origin == "expand" else "daily portal download, converted by loader.normalise_qc_portals"
     append_manifest(exports, {"source": meta["source"], "file": rel, "as_of": as_of, "sha256": sha, "rows": "", "period": period,
                               "original": orig.relative_to(exports).as_posix(),

@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pydantic import BaseModel, Field
 from sqlalchemy import func
 from sqlalchemy.orm import Session
@@ -11,6 +11,7 @@ from ..serializers import iso, workspace_out
 from ..services import audit
 from ..services import datasets as dsvc
 from ..services.nlq import llm
+from ..services.permissions import acting
 
 router = APIRouter(prefix="/api", tags=["workspaces"])
 
@@ -139,10 +140,14 @@ def remove_member(email: str, request: Request, ws: m.Workspace = Depends(admin)
 
 
 @router.get("/workspaces/{ws_id}/history")
-def query_history(limit: int = 100, source: str | None = None, ws: m.Workspace = Depends(viewer), db: Session = Depends(get_session)):
+def query_history(limit: int = Query(100, ge=1, le=500), source: str | None = None, ws: m.Workspace = Depends(viewer),
+                  db: Session = Depends(get_session)):
     qry = db.query(m.QueryLog).filter_by(workspace_id=ws.id)
+    user, role = acting(ws)
+    if role != "admin":                       # security review S8: people see their own queries; admins see everyone's
+        qry = qry.filter_by(user_email=user)
     if source:
         qry = qry.filter_by(source=source)
     return [{"id": h.id, "user": h.user_email, "source": h.source, "sql": h.sql, "status": h.status, "error": h.error,
              "duration_ms": h.duration_ms, "row_count": h.row_count, "created_at": iso(h.created_at)}
-            for h in qry.order_by(m.QueryLog.id.desc()).limit(min(limit, 500))]
+            for h in qry.order_by(m.QueryLog.id.desc()).limit(limit)]
