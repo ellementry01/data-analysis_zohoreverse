@@ -26,7 +26,7 @@ The laptop's operations are in `analytics/docs/context/07-operations.md`.
 |---|---|---|---|---|
 | Vault | systemd `vault` (step 5.1) | always; **sealed after every reboot** | `/opt/vault/data`, `/etc/vault.d/vault.hcl`, audit log `/var/log/vault/audit.log` (5.2) | 127.0.0.1:8200 (cluster 8201) |
 | Vault Agent | systemd `vault-agent` (step 5.4) | always; renders once Vault is unsealed | `/etc/vault-agent/`; writes `/run/ellementry/sync.env` and `/run/ellementry/app.env` (memory only) | none |
-| Warehouse `ellementry_dw` | PostgreSQL 18, systemd `postgresql@18-main` (step 2) | always | `/etc/postgresql/18/main/`, data in `/var/lib/postgresql` | localhost:5432 |
+| Warehouse `ellementry_dw` | PostgreSQL 18, systemd `postgresql@18-main` (step 2) | always | `/etc/postgresql/18/main/`, data in `/var/lib/postgresql/18/main` | localhost:**5434** (the other project's PostgreSQL 16 is on 5432: never use it) |
 | App and its database | Docker Compose project `ellementry` in `/opt/ellementry/repo/analytics` (step 6); both services have `restart: unless-stopped` (`analytics/docker-compose.yml`) | always | containers `ellementry-app-1`, `ellementry-db-1`; volumes `ellementry_pgdata`, `ellementry_uploads`; settings `analytics/.env` (a link to `/run/ellementry/app.env`) | app 127.0.0.1:8000, app database 127.0.0.1:5433 |
 | HTTPS proxy | Caddy (step 7.1) or nginx (step 7.2) | always | `/etc/caddy/Caddyfile` | 80, 443 (public) |
 | Daily job | `ellementry-daily.timer` starts `ellementry-daily.service` as user `ellementry-sync` (step 9; `expand-data-sync/deploy/linux/`) | 07:07 India time; runs late if the server was off (`Persistent=true`) | code `/opt/ellementry/repo/expand-data-sync`; data `/srv/ellementry/exports`; logs `/srv/ellementry/logs/sync`; outbox `/srv/outbox/exports`; portal profiles under `/var/lib/ellementry-sync` | none |
@@ -50,7 +50,7 @@ Run the `docker compose` lines as `deploy`, from `/opt/ellementry/repo/analytics
 |---|---|---|---|---|
 | Vault | `sudo systemctl enable --now vault` (5.1), then unseal (section 3) | `sudo systemctl stop vault`* (it comes back **sealed**: the daily job, backup and app stop until the unseal) | `sudo systemctl restart vault`*, then unseal (section 3) | `VAULT_ADDR=http://127.0.0.1:8200 vault status` (exit 0 unsealed, 2 sealed, 1 no answer; `deploy/linux/ellementry-disk-check`) |
 | Vault Agent | `sudo systemctl daemon-reload && sudo systemctl enable --now vault-agent` (5.4) | `sudo systemctl stop vault-agent`* | `sudo systemctl restart vault-agent`* | `sudo ls -l /run/ellementry/` (5.4): both files present, modes 0640 and 0600; `systemctl status vault-agent`* |
-| PostgreSQL (warehouse) | `sudo systemctl start postgresql@18-main`* | `sudo systemctl stop postgresql@18-main`* (stop the daily timer first) | `sudo systemctl restart postgresql@18-main` (2.3) | `pg_lsclusters` (2.1): expect `18 main 5432 online` |
+| PostgreSQL (warehouse) | `sudo systemctl start postgresql@18-main`* | `sudo systemctl stop postgresql@18-main`* (stop the daily timer first) | `sudo systemctl restart postgresql@18-main` (2.3) | `pg_lsclusters` (2.1): expect `18 main 5434 online` |
 | App database only | `docker compose up -d db && docker compose ps db` (6.3) | `docker compose stop db`* (stops the app's data too) | `docker compose restart db`* | `docker compose ps db` (6.3): wait for "healthy" |
 | App | `docker compose up -d` (6.4) | `docker compose stop app`* | `docker compose up -d --force-recreate app` (6.4, 7.3, 8): required after any change to `.env` | `docker compose ps` (6.4): app "healthy"; `curl -sI https://<domain>/api/health \| head -1` (7.1): expect `HTTP/2 200` |
 | Docker itself | `sudo systemctl start docker`* | **shared:** do not stop or restart it without the other projects (it stops their containers too) | **shared**, as Stop (1.5) | `systemctl status docker`* |
@@ -323,13 +323,13 @@ Decrypting an off-site copy happens on the owner's machine only (10.3, `pull_bac
 
 **Warehouse** into an empty database (step 2.5):
 ```bash
-sudo -u postgres createdb -O dw_owner ellementry_dw
+sudo -u postgres createdb -p 5434 -O dw_owner ellementry_dw
 sudo install -m 0600 -o postgres -g postgres /srv/ellementry/backups/ellementry_dw_<date>.dump /var/lib/postgresql/restore.dump
 sudo -u postgres sh -c 'pg_restore -l /var/lib/postgresql/restore.dump | grep -v "DEFAULT ACL" > /var/lib/postgresql/restore.list'
-sudo -u postgres pg_restore --no-owner --role=dw_owner --exit-on-error -L /var/lib/postgresql/restore.list \
+sudo -u postgres pg_restore -p 5434 --no-owner --role=dw_owner --exit-on-error -L /var/lib/postgresql/restore.list \
   -d ellementry_dw /var/lib/postgresql/restore.dump
 sudo rm /var/lib/postgresql/restore.dump /var/lib/postgresql/restore.list
-sudo -u postgres psql -d ellementry_dw -v ON_ERROR_STOP=1 --single-transaction -f - \
+sudo -u postgres psql -p 5434 -d ellementry_dw -v ON_ERROR_STOP=1 --single-transaction -f - \
   < /opt/ellementry/repo/warehouse/sql/995_roles.sql
 ```
 - Then the checks and the reconcile in step 2.5.

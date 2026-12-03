@@ -19,7 +19,9 @@ Nothing here has been run yet. Lines marked **TO TEST** are untested assumptions
 
 **Placeholders.** Everything in `<angle brackets>` is the owner's to decide or fill in:
 - `<domain>`: the app's address, e.g. analytics.company.tld;
-- `<server-ip>`;
+- `<server-ip>`. **SSH on this server listens on port 2232, not 22** (step 0, 3 Dec 2026): every `ssh`, `scp` and
+  pull-script line here means port 2232. On the laptop, `~/.ssh/config` sets it (`Host <server-ip>` / `Port 2232` /
+  `IdentityFile ~/.ssh/ellementry_server` / `IdentitiesOnly yes`), so the commands need no `-p`;
 - `<company-domain>`: the Google Workspace domain;
 - `<admin-email>`;
 - `<offsite-target>`: where backups are copied;
@@ -82,7 +84,8 @@ Settle before step 1, with the owner, from what step 0 shows:
 - **Docker** already installed: use it as it is; do not replace `/etc/docker/daemon.json` or restart Docker (1.5).
 - **PostgreSQL** already installed: a separate cluster or database for us, on a port nobody uses (step 2; TO DECIDE).
 - **A web server already on 80/443:** add our site to it instead of installing Caddy (step 7; TO DECIDE).
-- **Ports** 8000, 5433, 5432, 8200 already taken: pick others for our project.
+- **Ports** 8000, 5433, 5432, 8200 already taken: pick others for our project. (This server: 5432 is the other
+  project's PostgreSQL 16; our warehouse is on **5434**.)
 
 ---
 
@@ -189,6 +192,11 @@ sudo systemctl enable --now fail2ban && sudo fail2ban-client status sshd
 **SHARED: decide after step 0.** If Docker is already installed, skip the install, do not replace
 `/etc/docker/daemon.json` and do not restart Docker (it restarts the other projects' containers); set log rotation on
 our own services in `docker-compose.override.yml` instead (`logging:` per service, 6.1). Only `usermod` below applies.
+
+**Done on this server (owner's yes, 3 Dec 2026):** Docker was not installed (step 0); the block below ran as root,
+with `daemon.json` (no other containers existed). Docker 29.10.1, Compose 5.8.1. Still to do: `usermod -aG docker
+deploy` once `deploy` exists (1.2). From now on Docker is shared too: never restart it once another project has
+containers.
 ```bash
 sudo install -m 0755 -d /etc/apt/keyrings
 sudo curl -fsSL https://download.docker.com/linux/ubuntu/gpg -o /etc/apt/keyrings/docker.asc
@@ -222,14 +230,23 @@ git clone <expand-data-sync-remote> expand-data-sync                     # its o
 
 ### 2.1 Install from the PGDG apt repository
 **SHARED: decide after step 0.** If another project already runs PostgreSQL (`pg_lsclusters` in step 0), do not change
-its cluster, its settings or its restarts: use a cluster of our own on a free port (`pg_createcluster 18 ellementry
---port <free port>`), and read `main`/5432 below as that cluster (TO DECIDE with the owner).
+its cluster, its settings or its restarts: use a cluster of our own on a free port.
+
+**Done on this server (owner's yes, 3 Dec 2026):** the other project runs PostgreSQL 16 `16/main` on 127.0.0.1:5432;
+the PGDG repository was already there. Installed `postgresql-18` and `postgresql-client-18` (3 new packages, nothing
+upgraded; the package created no cluster), then
+`pg_createcluster 18 main --port 5434 --encoding UTF8 --locale en_US.UTF-8 --start` (as the laptop: 18.7, UTF-8,
+English United States). Result: `18 main 5434 online`, localhost only, time zone Asia/Kolkata, starts on boot. Their
+16 was not restarted; their nightly `pg_dump` still runs version 16 for their cluster.
+
+**Our warehouse is on port 5434.** Every host `psql`, `createdb`, `dropdb` and `pg_restore` in this file has `-p 5434`:
+without it they reach the other project's PostgreSQL 16 on 5432. The install block below is kept for reference only.
 ```bash
 sudo apt install -y postgresql-common
 sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y
 sudo apt install -y postgresql-18 postgresql-client-18
-pg_lsclusters                     # expect: 18 main 5432 online
-sudo -u postgres psql -c "SHOW timezone"      # expect Asia/Kolkata (step 1.1 ran first)
+pg_lsclusters                     # expect: 18 main 5434 online (and their 16 main 5432)
+sudo -u postgres psql -p 5434 -c "SHOW timezone"      # expect Asia/Kolkata (step 1.1 ran first)
 ```
 
 ### 2.2 Settings: localhost only
@@ -269,7 +286,7 @@ sudo tee -a /etc/postgresql/18/main/pg_ident.conf >/dev/null <<'EOF'
 ellementry    ellementry-sync   dw_owner
 EOF
 sudo systemctl restart postgresql@18-main
-sudo -u postgres psql -c "SELECT line_number, type, database, user_name, auth_method, error FROM pg_hba_file_rules"
+sudo -u postgres psql -p 5434 -c "SELECT line_number, type, database, user_name, auth_method, error FROM pg_hba_file_rules"
 ```
 
 **Note: dw.py and peer authentication.**
@@ -283,22 +300,22 @@ sudo -u postgres psql -c "SELECT line_number, type, database, user_name, auth_me
     `PGHOST` from the environment.
 - Until a run as `dw_owner` over the socket works end to end (`dw.py psql`, `dw.py backup`, `load_manifest.py`,
   `dw.py transform run`), keep the interim `host ... scram-sha-256` line with a `.pgpass` for `ellementry-sync`
-  (step 2.4), and `ADMIN_DATABASE_URL=postgresql://dw_owner@localhost:5432/ellementry_dw`.
+  (step 2.4), and `ADMIN_DATABASE_URL=postgresql://dw_owner@localhost:5434/ellementry_dw`.
 - After that, delete the line and the `.pgpass` file.
 
 ### 2.4 Roles (no passwords in this file)
 `sql/995_roles.sql` creates missing roles too, but the restore (2.5) needs them first, because the dump's grants name
 them.
 ```bash
-sudo -u postgres psql -v ON_ERROR_STOP=1 <<'SQL'
+sudo -u postgres psql -p 5434 -v ON_ERROR_STOP=1 <<'SQL'
 CREATE ROLE dw_owner LOGIN;             -- owns ellementry_dw and every warehouse object
 CREATE ROLE ellementry_metrics LOGIN;   -- the app's read-only login (mart only)
 CREATE ROLE ellementry_app NOLOGIN;     -- the old portal's app schema
 SQL
 # Set the passwords interactively (typed twice, hidden). New passwords on the server, not the laptop's.
-sudo -u postgres psql -c '\password ellementry_metrics'   # also goes into Vault ellementry/app (step 5.6)
-sudo -u postgres psql -c '\password dw_owner'             # only for the interim TCP line in 2.3
-# .pgpass for ellementry-sync (interim). The owner types the line in the editor: localhost:5432:*:dw_owner:<password>
+sudo -u postgres psql -p 5434 -c '\password ellementry_metrics'   # also goes into Vault ellementry/app (step 5.6)
+sudo -u postgres psql -p 5434 -c '\password dw_owner'             # only for the interim TCP line in 2.3
+# .pgpass for ellementry-sync (interim). The owner types the line in the editor: localhost:5434:*:dw_owner:<password>
 sudo -u ellementry-sync sh -c 'umask 077; touch /var/lib/ellementry-sync/.pgpass'
 sudo -u ellementry-sync -s -- sh -c 'nano /var/lib/ellementry-sync/.pgpass'   # 0600, owner ellementry-sync
 ```
@@ -309,20 +326,20 @@ is already schema 2.31: `ellementry_dw_2026-12-03_0003_pre995.dump` is the dump 
 
 At switch-over (step 11) take a fresh one on the laptop with `python dw.py backup`.
 ```bash
-sudo -u postgres createdb -O dw_owner ellementry_dw
+sudo -u postgres createdb -p 5434 -O dw_owner ellementry_dw
 # /srv/ellementry/backups is 0700 ellementry-sync: copy the dump into postgres's private home for the restore.
 # The dump's two DEFAULT ACL entries (one FOR ROLE postgres) stop a --role=dw_owner restore with "permission denied to
 # change default privileges", so they are left out; 995_roles.sql below sets the right ones (restore test, 3 Dec 2026).
 sudo install -m 0600 -o postgres -g postgres /srv/ellementry/backups/ellementry_dw_<date>.dump /var/lib/postgresql/restore.dump
 sudo -u postgres sh -c 'pg_restore -l /var/lib/postgresql/restore.dump | grep -v "DEFAULT ACL" > /var/lib/postgresql/restore.list'
-sudo -u postgres pg_restore --no-owner --role=dw_owner --exit-on-error -L /var/lib/postgresql/restore.list \
+sudo -u postgres pg_restore -p 5434 --no-owner --role=dw_owner --exit-on-error -L /var/lib/postgresql/restore.list \
   -d ellementry_dw /var/lib/postgresql/restore.dump
 sudo rm /var/lib/postgresql/restore.dump /var/lib/postgresql/restore.list
 # grants, REVOKEs from PUBLIC, default privileges and ownership in code (S7); must run as a superuser
-sudo -u postgres psql -d ellementry_dw -v ON_ERROR_STOP=1 --single-transaction -f - \
+sudo -u postgres psql -p 5434 -d ellementry_dw -v ON_ERROR_STOP=1 --single-transaction -f - \
   < /opt/ellementry/repo/warehouse/sql/995_roles.sql
 ```
-The trial copy, if wanted on the server: `sudo -u postgres createdb -O dw_owner ellementry_dw_trial`, then the same
+The trial copy, if wanted on the server: `sudo -u postgres createdb -p 5434 -O dw_owner ellementry_dw_trial`, then the same
 `pg_restore` into it.
 
 **Re-grant notes.**
@@ -332,7 +349,7 @@ The trial copy, if wanted on the server: `sudo -u postgres createdb -O dw_owner 
 
 **Checks** (expected values from the 3 Dec live run):
 ```bash
-sudo -u postgres psql -d ellementry_dw -At <<'SQL'
+sudo -u postgres psql -p 5434 -d ellementry_dw -At <<'SQL'
 -- every warehouse relation owned by dw_owner: expect 0
 SELECT count(*) FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
  WHERE n.nspname IN ('meta','ref','raw','stg','core','mart','insight','app') AND c.relkind IN ('r','p','v','m')
@@ -344,7 +361,7 @@ SELECT has_schema_privilege('ellementry_metrics', 'raw', 'USAGE');
 SELECT version, migration_file FROM meta.schema_version ORDER BY migration_file DESC LIMIT 3;   -- 2.31 995_roles.sql
 SQL
 # the app's login works over the socket (password prompt):
-psql "host=/run/postgresql dbname=ellementry_dw user=ellementry_metrics" -c "SELECT count(*) FROM mart.v_net_sales_daily"
+psql "host=/run/postgresql port=5434 dbname=ellementry_dw user=ellementry_metrics" -c "SELECT count(*) FROM mart.v_net_sales_daily"
 ```
 **Reconcile:** run it after step 3 (venv) and step 4 (exports). Expect "N of N agree" (31 of 31 on 3 Dec):
 ```bash
@@ -627,7 +644,7 @@ Names the code reads today, for checking against the template. These are names o
 
 **Warehouse:**
 - `ADMIN_DATABASE_URL`:
-  - interim: `postgresql://dw_owner@localhost:5432/ellementry_dw`, with no password in it: `.pgpass` supplies it
+  - interim: `postgresql://dw_owner@localhost:5434/ellementry_dw`, with no password in it: `.pgpass` supplies it
     (step 2.4);
   - target, peer authentication: `postgresql://dw_owner@/ellementry_dw` (see the note in 2.3);
 - optional `PG_BIN` (`dw.py` finds `psql` on `PATH`).
@@ -682,7 +699,7 @@ values to aim for.
   - option B: `host.docker.internal`;
   - it must equal connector 1's stored host exactly (step 6.3);
 - `ELLEMENTRY_CONN_ELLEMENTRY_USER=ellementry_metrics`;
-- optional `ELLEMENTRY_CONN_ELLEMENTRY_PORT=5432`, `ELLEMENTRY_CONN_ELLEMENTRY_DATABASE=ellementry_dw`;
+- `ELLEMENTRY_CONN_ELLEMENTRY_PORT=5434` (required on this server: our warehouse is not on 5432), `ELLEMENTRY_CONN_ELLEMENTRY_DATABASE=ellementry_dw`;
 - `CONNECTOR_ALLOWED_HOSTS`:
   - option A: `localhost` (a socket directory counts as `localhost`);
   - option B: `host.docker.internal`;
@@ -745,15 +762,15 @@ docker compose config --quiet && echo "compose config OK"
 - **Check the subnet is free.** If `172.30.0.0/24` clashes with the provider's network, pick another private /24 and
   change it everywhere it appears in this file.
 - **Option A, TO TEST:**
-  - the container user (`ellementry`, a system uid) must be able to connect to `/run/postgresql/.s.PGSQL.5432`. The
+  - the container user (`ellementry`, a system uid) must be able to connect to `/run/postgresql/.s.PGSQL.5434`. The
     folder is `postgres:postgres 2775` and the socket `0777`, so it should;
   - if PostgreSQL restarts, the new socket appears in the mounted folder.
 - **Option B,** if A fails:
   - `listen_addresses = 'localhost,172.17.0.1'` (docker0; check with `ip -4 addr show docker0`);
   - the commented pg_hba line in 2.3;
-  - `sudo ufw allow in on br-ellementry to 172.17.0.1 port 5432 proto tcp`: only once the firewall exists (1.4,
-    DEFERRED); while ufw is off, nothing to add. 172.17.0.1 is not a public address, so 5432 stays closed outside;
-    check with `sudo ss -tlnp | grep 5432`;
+  - `sudo ufw allow in on br-ellementry to 172.17.0.1 port 5434 proto tcp`: only once the firewall exists (1.4,
+    DEFERRED); while ufw is off, nothing to add. 172.17.0.1 is not a public address, so 5434 stays closed outside;
+    check with `sudo ss -tlnp | grep 5434`;
   - a drop-in so PostgreSQL starts after Docker (docker0 must exist):
     `sudo systemctl edit postgresql@18-main` → `[Unit]` `After=docker.service`.
 
@@ -1072,16 +1089,16 @@ reconcile on the restored warehouse agreed. On the server:
 ```bash
 # warehouse: restore into a scratch database, compare with the live one, drop it
 # (to test an off-site .age copy instead, decrypt it on the owner's machine first: age -d -i <key-file> -o x.dump x.dump.age)
-sudo -u postgres createdb -O dw_owner ellementry_dw_restoretest
+sudo -u postgres createdb -p 5434 -O dw_owner ellementry_dw_restoretest
 sudo install -m 0600 -o postgres -g postgres /srv/ellementry/backups/ellementry_dw_<date>.dump /var/lib/postgresql/restore.dump
 sudo -u postgres sh -c 'pg_restore -l /var/lib/postgresql/restore.dump | grep -v "DEFAULT ACL" > /var/lib/postgresql/restore.list'
-sudo -u postgres pg_restore --no-owner --role=dw_owner --exit-on-error -L /var/lib/postgresql/restore.list \
+sudo -u postgres pg_restore -p 5434 --no-owner --role=dw_owner --exit-on-error -L /var/lib/postgresql/restore.list \
   -d ellementry_dw_restoretest /var/lib/postgresql/restore.dump
 sudo rm /var/lib/postgresql/restore.dump /var/lib/postgresql/restore.list
 for db in ellementry_dw ellementry_dw_restoretest; do
-  sudo -u postgres psql -d $db -At -c "SELECT '$db', (SELECT count(*) FROM mart.v_net_sales_daily), (SELECT round(sum(net_sales)) FROM mart.v_net_sales_daily)"
+  sudo -u postgres psql -p 5434 -d $db -At -c "SELECT '$db', (SELECT count(*) FROM mart.v_net_sales_daily), (SELECT round(sum(net_sales)) FROM mart.v_net_sales_daily)"
 done
-sudo -u postgres dropdb ellementry_dw_restoretest
+sudo -u postgres dropdb -p 5434 ellementry_dw_restoretest
 # app database: into a scratch database inside the compose db
 docker compose -f /opt/ellementry/repo/analytics/docker-compose.yml exec -T db createdb -U ellementry restoretest
 sudo cat /srv/ellementry/backups/ellementry_analytics_<date>.dump \
