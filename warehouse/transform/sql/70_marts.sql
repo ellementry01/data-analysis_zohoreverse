@@ -502,6 +502,69 @@ WHERE NOT l.is_unknown_member AND l.location_type NOT IN ('QC_FEEDER_WAREHOUSE',
 GROUP BY d.calendar_date, d.month_start_date, l.location_code, l.location_name, l.location_type, l.operated_by, l.is_sellable_stock, p.sku_code,
          p.product_name, p.item_type, p.lifecycle_status, p.category, p.current_mrp, s.source_name, p.current_cost;
 
+-- 2.32 (owner, 3 Dec 2026): stock on any recorded stock day, per stock group, for the Stock dashboard's date picker and
+-- group filter. Groups: Warehouse, Own stores, Amazon FBA (ERP stock snapshot, every saved day since 31 Mar 2025),
+-- Franchise stores (the franchise stores' own Expand, from 1 Dec 2026), Shoppers Stop (shop-in-shop) (our movement
+-- ledger, balance up to that day, no opening balance: as in v_stock_position_latest), Blinkit and Instamart (the
+-- platforms' own daily reports, as in v_platform_stock_latest: their stock, never added to our stock value).
+-- The ERP's quick-commerce consignment balances (ledger) are left out: the owner takes Blinkit and Instamart from the
+-- platform reports. A group with no record on a day has no rows that day (the dashboard says so; it is not zero).
+-- is_latest marks each source's newest day, so the default view equals v_stock_position_latest / v_platform_stock_latest.
+-- Value at cost uses today's unit cost from the ERP item master (no cost history is held).
+CREATE OR REPLACE VIEW mart.v_stock_by_date AS
+WITH days AS (
+    SELECT DISTINCT snapshot_date_key FROM core.fact_inventory_snapshot
+    WHERE source_name IN ('ERP_INVENTORY_SNAPSHOT', 'FRANCHISE_INVENTORY_SNAPSHOT', 'BLINKIT_INVENTORY', 'INSTAMART_INVENTORY')),
+latest AS (SELECT source_name, max(snapshot_date_key) AS snapshot_date_key FROM core.fact_inventory_snapshot GROUP BY source_name),
+snap AS (
+    SELECT s.snapshot_date_key, s.location_key, s.product_key, s.source_name,
+           CASE WHEN p.is_unknown_member THEN s.source_sku_code END AS platform_sku,
+           sum(s.on_hand_qty) AS on_hand_qty, sum(coalesce(s.sellable_qty, s.on_hand_qty)) AS sellable_qty,
+           (s.snapshot_date_key = lt.snapshot_date_key) AS is_latest
+    FROM core.fact_inventory_snapshot s
+    JOIN core.dim_location l ON l.location_key = s.location_key
+    JOIN core.dim_product p ON p.product_key = s.product_key
+    JOIN latest lt ON lt.source_name = s.source_name
+    WHERE NOT l.is_unknown_member AND l.location_type <> 'SUB_BRAND'
+      AND ((s.source_name = 'ERP_INVENTORY_SNAPSHOT' AND l.inventory_system_of_record = 'ERP'
+            AND l.location_type NOT IN ('QC_FEEDER_WAREHOUSE', 'QC_PLATFORM_FACILITY'))
+        OR (s.source_name = 'FRANCHISE_INVENTORY_SNAPSHOT' AND l.inventory_system_of_record = 'FRANCHISE_ERP')
+        OR s.source_name IN ('BLINKIT_INVENTORY', 'INSTAMART_INVENTORY'))
+    GROUP BY s.snapshot_date_key, s.location_key, s.product_key, s.source_name, 5, lt.snapshot_date_key),
+ledger AS (
+    SELECT dy.snapshot_date_key, m.location_key, m.product_key, 'LEDGER' AS source_name, NULL::TEXT AS platform_sku,
+           sum(m.quantity) AS on_hand_qty, sum(m.quantity) AS sellable_qty,
+           (dy.snapshot_date_key = (SELECT max(snapshot_date_key) FROM days)) AS is_latest
+    FROM core.fact_stock_movement m
+    JOIN core.dim_location l ON l.location_key = m.location_key
+    JOIN days dy ON m.movement_date_key <= dy.snapshot_date_key
+    WHERE l.inventory_system_of_record = 'NONE' AND l.is_stock_holding AND l.operated_by = 'SIS'
+      AND l.location_type = 'PARTNER_CONSIGNMENT'
+    GROUP BY dy.snapshot_date_key, m.location_key, m.product_key HAVING sum(m.quantity) <> 0)
+SELECT d.calendar_date AS stock_date, x.is_latest,
+       (CASE x.source_name WHEN 'BLINKIT_INVENTORY' THEN 'Blinkit' WHEN 'INSTAMART_INVENTORY' THEN 'Instamart'
+            ELSE mart.stock_category(l.location_type, l.operated_by, l.location_code) END)::VARCHAR(40) AS stock_group,
+       CASE x.source_name WHEN 'ERP_INVENTORY_SNAPSHOT' THEN 'Our ERP stock count'
+            WHEN 'FRANCHISE_INVENTORY_SNAPSHOT' THEN 'Franchise stores'' own ERP'
+            WHEN 'BLINKIT_INVENTORY' THEN 'Blinkit report' WHEN 'INSTAMART_INVENTORY' THEN 'Instamart report'
+            ELSE 'Our movements (no opening balance)' END AS basis,
+       l.location_code, l.location_name,
+       CASE WHEN l.is_active = false THEN l.location_name || ' (closed)' ELSE l.location_name END AS location_label,
+       l.location_type,
+       coalesce(x.platform_sku, p.sku_code)::VARCHAR(80) AS sku_code,
+       CASE WHEN x.platform_sku IS NOT NULL THEN 'Not matched to our SKU' ELSE p.product_name END AS product_name,
+       p.item_type, p.lifecycle_status,
+       coalesce(p.category, 'Uncategorised')::VARCHAR(100) AS category_label,
+       coalesce(p.sub_category, 'Uncategorised')::VARCHAR(100) AS sub_category_label,
+       x.on_hand_qty, x.sellable_qty, p.current_cost AS unit_cost,
+       CASE WHEN p.current_cost > 0 THEN x.on_hand_qty * p.current_cost END AS stock_value_cost,
+       CASE WHEN p.current_cost > 0 THEN 'Cost known' ELSE 'Cost missing' END AS cost_status,
+       CASE WHEN p.current_mrp > 0 THEN x.on_hand_qty * p.current_mrp END AS stock_value_mrp
+FROM (SELECT * FROM snap UNION ALL SELECT * FROM ledger) x
+JOIN core.dim_location l ON l.location_key = x.location_key
+JOIN core.dim_product p ON p.product_key = x.product_key
+JOIN core.dim_date d ON d.date_key = x.snapshot_date_key;
+
 -- Returns with the sale they reverse (where the original invoice is loaded): how long after the sale goods come back.
 CREATE OR REPLACE VIEW mart.v_return_to_sale AS
 SELECT r.source_name, r.return_number, d.calendar_date AS return_date, d.month_start_date, c.channel_name, c.sub_channel_name,

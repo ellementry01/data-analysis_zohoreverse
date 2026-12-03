@@ -261,7 +261,7 @@ def get_widget_data(ctx: ToolContext, widget: str, dashboard_key: str | None = N
         res = run_spec(ctx.db, ctx.cat, spec, ctx.user, source="dashboard", today=ctx.today)
     except (QueryError, QueryExecutionError, UnsafeSQLError) as e:
         raise ToolError(f"The widget could not be computed: {str(e).splitlines()[0][:300]}") from e
-    in_force = "; ".join(f"{f.get('label') or f['id']} = {actx.describe_range(f.get('value')) if f['type'] == 'date_range' else (actx._value_text(f['value']) if actx.filter_is_set(f.get('value')) else 'All')}"
+    in_force = "; ".join(f"{f.get('label') or f['id']} = {actx.describe_filter_value(f)}"
                          for f in screen.filters)
     notes = [f"{d.name} / {w.title}" + (f" with {in_force}" if in_force else "")]
     if drill:

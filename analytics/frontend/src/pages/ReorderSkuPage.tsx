@@ -92,6 +92,77 @@ const mon = (iso: string) => new Date(iso + "T00:00:00Z").toLocaleDateString("en
 const addDays = (iso: string, n: number) => new Date(Date.parse(iso + "T00:00:00Z") + n * 86400000).toISOString().slice(0, 10);
 const showSetting = (key: string, v: any, pct?: boolean) => (pct ? `${Math.round(Number(v) * 100)}%` : key === "open_po_days" && Number(v) === 0 ? "= MLT" : String(v));
 
+/** Where a SKU stands on the reorder rule, for the picker's status column. */
+function skuStatus(f: Flags): [string, "red" | "amber" | "violet" | "slate" | "green"] {
+  if (!f.ok) return ["Rule can't be applied", "slate"];
+  if (!f.on_list) return ["Not on list", "slate"];
+  if (f.order_now) return ["Order now", "red"];
+  if (f.watch) return ["Watch", "amber"];
+  if (f.never) return ["Never triggers", "violet"];
+  return ["On list", "green"];
+}
+
+/** Searchable SKU picker: empty box shows the chosen list; typing searches every SKU by code and name. */
+function SkuPicker({ all, list, listLabel, current, onPick }:
+  { all: Flags[]; list: Flags[]; listLabel: string; current: string; onPick: (code: string) => void }) {
+  const [q, setQ] = useState("");
+  const [open, setOpen] = useState(false);
+  const [hi, setHi] = useState(0);
+  const inList = useMemo(() => new Set(list.map((x) => x.sku)), [list]);
+  const matches = useMemo(() => {
+    const words = q.trim().toLowerCase().split(/\s+/).filter(Boolean);
+    if (!words.length) return list;
+    const rank = (f: Flags) => {
+      const code = f.sku.toLowerCase();
+      return code === words[0] ? 0 : code.startsWith(words[0]) ? 1 : code.includes(words[0]) ? 2 : 3;
+    };
+    return all.filter((f) => { const hay = `${f.sku} ${f.name || ""}`.toLowerCase(); return words.every((w) => hay.includes(w)); })
+      .sort((a, b) => rank(a) - rank(b) || a.sku.localeCompare(b.sku));
+  }, [q, all, list]);
+  const shown = matches.slice(0, 100);
+  useEffect(() => setHi(0), [q, open]);
+  const choose = (f?: Flags) => { if (!f) return; setOpen(false); setQ(""); onPick(f.sku); };
+  const onKey = (e: React.KeyboardEvent) => {
+    if (e.key === "ArrowDown") { e.preventDefault(); setOpen(true); setHi((h) => Math.min(h + 1, shown.length - 1)); }
+    else if (e.key === "ArrowUp") { e.preventDefault(); setHi((h) => Math.max(h - 1, 0)); }
+    else if (e.key === "Enter") { e.preventDefault(); choose(shown[hi]); }
+    else if (e.key === "Escape") { setOpen(false); setQ(""); }
+  };
+  useEffect(() => { document.getElementById(`sku-opt-${hi}`)?.scrollIntoView({ block: "nearest" }); }, [hi]);
+  return (
+    <div className="relative min-w-[16rem] flex-1 text-xs text-slate-500">
+      <span>SKU (type a code or part of the name)</span>
+      <input value={q} placeholder={current ? `${current} — type to find another` : "Type a code or name"}
+        onChange={(e) => { setQ(e.target.value); setOpen(true); }} onFocus={() => setOpen(true)}
+        onBlur={() => setTimeout(() => setOpen(false), 150)} onKeyDown={onKey}
+        role="combobox" aria-expanded={open} aria-controls="sku-picker-list" className={inputCls} />
+      {open && (
+        <div id="sku-picker-list" role="listbox" className="absolute left-0 right-0 z-20 mt-1 max-h-80 overflow-auto rounded-md border border-slate-200 bg-white shadow-lg">
+          <div className="sticky top-0 border-b border-slate-100 bg-slate-50 px-2.5 py-1 text-[11px] text-slate-500">
+            {q.trim() ? `${matches.length} SKU${matches.length === 1 ? "" : "s"} match${matches.length > 100 ? " (first 100 shown)" : ""}` : `${listLabel}: ${list.length} SKUs`}
+            <span className="float-right">↑↓ to move, Enter to open</span>
+          </div>
+          {!shown.length && <div className="px-2.5 py-2 text-sm text-slate-500">No SKU matches “{q}”.</div>}
+          {shown.map((f, i) => {
+            const [label, tone] = skuStatus(f);
+            return (
+              <div key={f.sku} id={`sku-opt-${i}`} role="option" aria-selected={i === hi}
+                onMouseDown={(e) => { e.preventDefault(); choose(f); }} onMouseEnter={() => setHi(i)}
+                className={cx("flex cursor-pointer items-center gap-2 px-2.5 py-1.5 text-sm", i === hi ? "bg-brand-50" : "", f.sku === current && "font-semibold")}>
+                <span className="w-28 shrink-0 font-mono text-slate-800">{f.sku}</span>
+                <span className="min-w-0 flex-1 truncate text-slate-600">{f.name || "–"}</span>
+                {f.grade && <Badge tone="blue">{f.grade}</Badge>}
+                <Badge tone={tone}>{label}</Badge>
+                {q.trim() && !inList.has(f.sku) && <span className="text-[10px] text-slate-400">not in list</span>}
+              </div>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+}
+
 function load<T>(key: string, fallback: T): T {
   try { const v = localStorage.getItem(key); return v ? (JSON.parse(v) as T) : fallback; } catch { return fallback; }
 }
@@ -126,10 +197,8 @@ export default function ReorderSkuPage() {
   const [changes, setChanges] = useState<Settings>(() => load(`${storeKey}.settings`, {}));
   const [filter, setFilter] = useState<string>(() => load(`${storeKey}.filter`, "list"));
   const [whatIf, setWhatIf] = useState<Record<string, Record<string, any>>>({});
-  const [search, setSearch] = useState(sku);
   useEffect(() => save(`${storeKey}.settings`, changes), [storeKey, changes]);
   useEffect(() => save(`${storeKey}.filter`, filter), [storeKey, filter]);
-  useEffect(() => setSearch(sku), [sku]);
 
   const ov = whatIf[sku] || {};
   const idx = useLive(JSON.stringify(["i", ws.id, changes]), () => api.post<Index>(`/workspaces/${ws.id}/reorder/sku-index`, { settings: changes }), 400);
@@ -161,12 +230,6 @@ export default function ReorderSkuPage() {
     else next[key] = key === "grade" ? v : Number(v);
     setWhatIf({ ...whatIf, [sku]: next });
   };
-  const pick = (text: string) => {
-    setSearch(text);
-    const code = text.split(" ")[0].trim().toUpperCase();
-    if ((idx.data?.skus || []).some((x) => x.sku === code)) go(code);
-  };
-
   const d = view.data;
   return (
     <div>
@@ -181,11 +244,9 @@ export default function ReorderSkuPage() {
         <div className="min-w-0">
           <Card className="mb-3">
             <div className="flex flex-wrap items-end gap-2">
-              <label className="min-w-[14rem] flex-1 text-xs text-slate-500">SKU (type a code or name)
-                <input list="sku-options" value={search} onChange={(e) => pick(e.target.value)} onKeyDown={(e) => e.key === "Enter" && pick(search)} className={inputCls} />
-                <datalist id="sku-options">{(idx.data?.skus || []).map((x) => <option key={x.sku} value={`${x.sku} ${x.name || ""}`} />)}</datalist>
-              </label>
-              <label className="text-xs text-slate-500">Step through
+              <SkuPicker all={idx.data?.skus || []} list={list} listLabel={(FILTERS.find((x) => x[0] === filter) || FILTERS[0])[1]}
+                current={sku} onPick={go} />
+              <label className="text-xs text-slate-500">List
                 <select value={filter} onChange={(e) => setFilter(e.target.value)} className="block rounded-md border border-slate-300 px-2 py-1.5 text-sm text-slate-800">
                   {FILTERS.map(([id, label]) => <option key={id} value={id}>{label}</option>)}
                 </select>

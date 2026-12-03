@@ -64,6 +64,26 @@ function DashboardViewInner() {
   }, [d?.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const activeFilters = useMemo(() => (d?.filters || []).map((f) => ({ ...f, value: filterValues[f.id] ?? f.value })), [d?.filters, filterValues]);
+  // 3 Dec 2026 (owner): one stock day, and which stock groups have no record on it ("no stock record", never zero)
+  const asOf = activeFilters.find((f) => f.type === "as_of");
+  const groupF = activeFilters.find((f) => f.type === "values" && f.missing_note);
+  const valuesUrl = (field: string, extra = "") => `/workspaces/${ws.id}/dashboards/${d?.id}/values?field=${encodeURIComponent(field)}${extra}`;
+  const onDay = (f: DashFilter) => `&as_of_field=${encodeURIComponent(f.field)}${f.value ? `&as_of=${f.value}` : ""}`;
+  const present = useAsync(() => (d && asOf && groupF ? api.get<any[]>(valuesUrl(groupF.field, onDay(asOf))) : Promise.resolve(null)),
+    [d?.id, asOf?.field, asOf?.value, groupF?.field]);
+  const allGroups = useAsync(() => (d && asOf && groupF ? api.get<any[]>(valuesUrl(groupF.field)) : Promise.resolve(null)), [d?.id, groupF?.field]);
+  const newestDays = useAsync(() => (d && asOf && !asOf.value ? api.get<any[]>(valuesUrl(asOf.field, onDay(asOf))) : Promise.resolve(null)),
+    [d?.id, asOf?.field, asOf?.value]);
+  const noRecord = (w: Widget) => {
+    if (!asOf || !groupF || !present.data) return false;
+    const groups = tileGroups(w, groupF);
+    return !!groups && groups.length > 0 && !groups.some((g) => present.data!.includes(g));
+  };
+  const stockDay = asOf && d ? {
+    day: (asOf.value as string | null) || null, newest: (newestDays.data || []).map((x) => String(x).slice(0, 10)).sort(),
+    missing: groupF && present.data && allGroups.data
+      ? (groupF.value?.length ? groupF.value : allGroups.data).filter((g: any) => !present.data!.includes(g)) : [],
+  } : null;
 
   // Save a moved or resized tile (debounced). Anything that reloads the dashboard first saves a pending
   // move, or the reload would bring back the old position and the grid would snap the tile back.
@@ -152,6 +172,8 @@ function DashboardViewInner() {
             <span className="text-xs font-medium text-slate-500">{f.label}</span>
             {f.type === "date_range" ? (
               <DateRangePicker value={f.value} presets={model.date_presets} onChange={(v) => setFilterValues({ ...filterValues, [f.id]: v })} />
+            ) : f.type === "as_of" ? (
+              <AsOfFilter wsId={ws.id} dashId={d.id} filter={f} onChange={(v) => setFilterValues({ ...filterValues, [f.id]: v })} />
             ) : (
               <ValuesFilter wsId={ws.id} dashId={d.id} filter={f} onChange={(v) => setFilterValues({ ...filterValues, [f.id]: v })} />
             )}
@@ -165,7 +187,8 @@ function DashboardViewInner() {
         )}
         {canEdit && <button onClick={saveDefaults} className="ml-auto text-xs text-brand-600 hover:underline">Save as default view</button>}
       </div>
-      <div className="mb-2 hidden text-xs text-slate-500 print:block">Filters: {activeFilters.map((f) => `${f.label}: ${f.type === "date_range" ? describeRange(f.value) : (f.value || []).join(", ") || "All"}`).join(" · ")}</div>
+      {stockDay && <StockDayNote {...stockDay} />}
+      <div className="mb-2 hidden text-xs text-slate-500 print:block">Filters: {activeFilters.map((f) => `${f.label}: ${f.type === "date_range" ? describeRange(f.value) : f.type === "as_of" ? (f.value || "newest stock day") : (f.value || []).join(", ") || "All"}`).join(" · ")}</div>
 
       {d.widgets.length === 0 ? (
         <div className="rounded-lg border border-dashed border-slate-300 bg-white p-12 text-center text-sm text-slate-500">
@@ -177,6 +200,7 @@ function DashboardViewInner() {
           {d.widgets.map((w) => (
             <div key={String(w.id)}>
               <WidgetCard w={w} dashId={d.id} filters={activeFilters} compare={compare} tick={tick} edit={edit} issues={issuesByWidget[w.id] || []}
+                noRecord={!edit && noRecord(w)}
                 onEdit={() => setEditing(w)} onRemove={() => removeWidget(w)} onFull={() => setFull(w)}
                 onAsk={chatAvailable ? () => { setFocus(w); setChatOpen(true); } : undefined} onDrill={onDrill} />
             </div>
@@ -187,8 +211,8 @@ function DashboardViewInner() {
       {editing && <WidgetEditor dash={d} widget={editing === "new" ? null : editing} onClose={() => setEditing(null)} onSaved={() => { setEditing(null); reload(); }} />}
       {filtersOpen && <FiltersEditor dash={d} onClose={() => setFiltersOpen(false)} onSaved={() => { setFiltersOpen(false); reload(); }} />}
       {full && (
-        <Modal open wide title={full.title} onClose={() => setFull(null)}>
-          <div className="h-[60vh]"><WidgetBody w={full} dashId={d.id} filters={activeFilters} compare={compare} tick={tick} /></div>
+        <Modal open wide title={fillTitle(full.title, activeFilters)} onClose={() => setFull(null)}>
+          <div className="h-[60vh]">{noRecord(full) ? <NoRecord /> : <WidgetBody w={full} dashId={d.id} filters={activeFilters} compare={compare} tick={tick} />}</div>
         </Modal>
       )}
     </div>
@@ -199,6 +223,53 @@ function DashboardViewInner() {
         pendingQuestion={pending} onPendingAsked={() => setPending(null)} />
     )}
     </div>
+  );
+}
+
+const fmtDay = (iso: string) => new Date(iso + "T00:00:00Z").toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
+const isMonthEnd = (iso: string) => new Date(Date.parse(iso + "T00:00:00Z") + 86400000).getUTCDate() === 1;
+
+/** A title may name a filter: "{group|Warehouse} stock value" shows the values picked in filter "group", else "Warehouse". */
+function fillTitle(title: string, filters: DashFilter[]): string {
+  return title.replace(/\{(\w+)\|([^}]*)\}/g, (_, id, fallback) => {
+    const v = filters.find((f) => f.id === id)?.value;
+    const vals: any[] = Array.isArray(v) ? v : v ? [v] : [];
+    return !vals.length ? fallback : vals.length <= 3 ? vals.join(" + ") : `${vals.length} groups`;
+  });
+}
+
+/** The stock groups a tile shows: the groups picked in the filter, else the tile's own group filter; null = all groups. */
+function tileGroups(w: Widget, groupF: DashFilter): any[] | null {
+  if (groupF.value?.length) return groupF.value;
+  const own = (w.spec.filters || []).find((f) => f.field === groupF.field);
+  if (!own) return null;
+  return own.op === "in" ? (own.value as any[]) : own.op === "eq" ? [own.value] : null;
+}
+
+function NoRecord() {
+  return <div className="flex h-full items-center justify-center px-2 text-center text-xs text-slate-500">No stock record for this date</div>;
+}
+
+function StockDayNote({ day, newest, missing }: { day: string | null; newest: string[]; missing: any[] }) {
+  const span = newest.length ? (newest.length === 1 ? fmtDay(newest[0]) : `${fmtDay(newest[0])} – ${fmtDay(newest[newest.length - 1])}`) : "…";
+  return (
+    <div className="no-print mb-3 flex flex-wrap items-baseline gap-x-3 gap-y-1 rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm shadow-card">
+      <span className="font-semibold text-slate-800">Stock as of {day ? fmtDay(day) : span}</span>
+      <span className="text-xs text-slate-500">{day ? (isMonthEnd(day) ? "month-end stock day" : "saved stock day") : "each source's newest stock day"}
+        {" "}· value at today's unit cost</span>
+      {missing.length > 0 && <span className="text-xs font-medium text-amber-700">No stock record for this date: {missing.join(", ")}</span>}
+    </div>
+  );
+}
+
+function AsOfFilter({ wsId, dashId, filter, onChange }: { wsId: number; dashId: number; filter: DashFilter; onChange: (v: string | null) => void }) {
+  const days = useAsync(() => api.get<any[]>(`/workspaces/${wsId}/dashboards/${dashId}/values?field=${encodeURIComponent(filter.field)}`), [wsId, dashId, filter.field]);
+  const list = Array.from(new Set((days.data || []).map((x) => String(x).slice(0, 10)))).sort().reverse();
+  return (
+    <select value={filter.value || ""} onChange={(e) => onChange(e.target.value || null)} className={cx(inputCls, "w-auto")}>
+      <option value="">Newest{list[0] ? ` (${fmtDay(list[0])})` : ""}</option>
+      {list.map((x) => <option key={x} value={x}>{fmtDay(x)}{isMonthEnd(x) ? " · month-end" : ""}</option>)}
+    </select>
   );
 }
 
@@ -303,8 +374,8 @@ function WidgetBody({ w, dashId, filters, compare, tick, drill = [], onPoint, on
   );
 }
 
-function WidgetCard({ w, dashId, filters, compare, tick, edit, onEdit, onRemove, onFull, onAsk, onDrill, issues = [] }:
-  { w: Widget; dashId: number; filters: DashFilter[]; compare: string; tick: number; edit: boolean; onEdit: () => void; onRemove: () => void; onFull: () => void;
+function WidgetCard({ w, dashId, filters, compare, tick, edit, onEdit, onRemove, onFull, onAsk, onDrill, issues = [], noRecord = false }:
+  { w: Widget; dashId: number; filters: DashFilter[]; compare: string; tick: number; edit: boolean; onEdit: () => void; onRemove: () => void; onFull: () => void; noRecord?: boolean;
     onAsk?: () => void; onDrill?: (wid: number, steps: { field: string; value: any }[]) => void; issues?: IssueBrief[] }) {
   const { ws, model } = useWs();
   const toast = useToast();
@@ -333,7 +404,7 @@ function WidgetCard({ w, dashId, filters, compare, tick, edit, onEdit, onRemove,
         {edit && <GripHorizontal className="h-3.5 w-3.5 text-slate-400" />}
         {drill.length > 0 && <button onClick={() => setDrill(drill.slice(0, -1))} className="text-brand-600" title="Back"><ChevronLeft className="h-4 w-4" /></button>}
         <div className={cx("min-w-0 flex-1 text-sm font-semibold text-slate-700", w.chart_type === "kpi" ? "line-clamp-2 leading-tight" : "truncate")} title={w.title}>
-          {w.title}{drill.map((s, i) => <span key={i} className="font-normal text-brand-600"> › {s.label}</span>)}
+          {edit ? w.title : fillTitle(w.title, filters)}{drill.map((s, i) => <span key={i} className="font-normal text-brand-600"> › {s.label}</span>)}
         </div>
         <TileIssueBadge issues={issues} />
         {/* On screens with a mouse the tile's buttons float over the title only while hovered, so narrow tiles keep their full title */}
@@ -348,7 +419,7 @@ function WidgetCard({ w, dashId, filters, compare, tick, edit, onEdit, onRemove,
         </div>
       </div>
       <div className="min-h-0 flex-1 p-2">
-        <WidgetBody w={w} dashId={dashId} filters={filters} compare={compare} tick={tick} drill={drill} onPoint={onPoint} onChart={(c) => (chart.current = c)} />
+        {noRecord ? <NoRecord /> : <WidgetBody w={w} dashId={dashId} filters={filters} compare={compare} tick={tick} drill={drill} onPoint={onPoint} onChart={(c) => (chart.current = c)} />}
       </div>
     </div>
   );

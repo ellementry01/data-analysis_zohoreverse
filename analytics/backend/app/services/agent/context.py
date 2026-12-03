@@ -25,7 +25,7 @@ from sqlalchemy.orm import Session
 from ... import models as m
 from ..analytics import fmt, run_spec
 from ..catalog import Catalog
-from ..dashboards import apply_dashboard_filters, filter_is_set
+from ..dashboards import apply_dashboard_filters, filter_is_set, valid_day
 from ..executor import run_readonly
 from ..filters import PRESETS
 from ..naming import q
@@ -114,6 +114,8 @@ def validate_screen(dash: m.Dashboard, raw: dict | ScreenStateIn | None) -> Scre
         if filter_is_set(v):
             if d["type"] == "date_range" and not _valid_date_value(v):
                 raise ScreenStateError(f"Invalid date range for filter '{d.get('label') or f.id}'")
+            if d["type"] == "as_of" and not valid_day(v):
+                raise ScreenStateError(f"Invalid stock day for filter '{d.get('label') or f.id}'")
             if d["type"] == "values":
                 vals = v if isinstance(v, list) else [v]
                 if len(vals) > 200 or not all(_scalar(x) for x in vals):
@@ -169,6 +171,15 @@ def _value_text(v) -> str:
     if isinstance(v, list):
         return ", ".join(map(str, v[:12])) + (" …" if len(v) > 12 else "")
     return str(v)
+
+
+def describe_filter_value(f: dict) -> str:
+    v = f.get("value")
+    if f["type"] == "date_range":
+        return describe_range(v)
+    if f["type"] == "as_of":
+        return str(v) if filter_is_set(v) else "each source's newest stock day"
+    return _value_text(v) if filter_is_set(v) else "All"
 
 
 def describe_range(v) -> str:
@@ -297,8 +308,10 @@ def build_dashboard_pack(db: Session, dash: m.Dashboard, cat: Catalog) -> str:
     if dash.filters:
         lines.append("FILTERS (the user can change them; the screen state gives the values in force):")
         for f in dash.filters:
-            kind = "date range, applied to each widget's own date" if f["type"] == "date_range" else f"values of {_field_label(cat, f['field'])}"
-            default = describe_range(f.get("value")) if f["type"] == "date_range" else (_value_text(f.get("value")) if filter_is_set(f.get("value")) else "All")
+            kind = ("date range, applied to each widget's own date" if f["type"] == "date_range"
+                    else "one stock day for the widgets that show stock on a day (trends keep their dates)" if f["type"] == "as_of"
+                    else f"values of {_field_label(cat, f['field'])}")
+            default = describe_filter_value(f)
             lines.append(f"- {f.get('label') or f['id']} [id {f['id']}]: {kind}; default {default}")
     ds_ids: set[int] = set()
     widget_lines = []
@@ -387,8 +400,7 @@ def screen_summary(db: Session, dash: m.Dashboard, cat: Catalog, screen: Screen,
     if hit and time.monotonic() - hit[0] < CACHE_TTL_S:
         return hit[1]
     lines = ["FILTERS IN FORCE: " + "; ".join(
-        f"{f.get('label') or f['id']} = " + (describe_range(f.get("value")) if f["type"] == "date_range"
-                                              else (_value_text(f["value"]) if filter_is_set(f.get("value")) else "All"))
+        f"{f.get('label') or f['id']} = " + describe_filter_value(f)
         for f in screen.filters) if screen.filters else "FILTERS IN FORCE: none"]
     order = ([screen.focus] if screen.focus else []) + [w for w in dash.widgets if not screen.focus or w.id != screen.focus.id]
     for w in order:
