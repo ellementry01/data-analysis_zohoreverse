@@ -237,9 +237,14 @@ is already schema 2.31: `ellementry_dw_2026-12-03_0003_pre995.dump` is the dump 
 At switch-over (step 11) take a fresh one on the laptop with `python dw.py backup`.
 ```bash
 sudo -u postgres createdb -O dw_owner ellementry_dw
-# /srv/ellementry/backups is 0700 ellementry-sync, so the file is read by that user and piped in
-sudo -u ellementry-sync cat /srv/ellementry/backups/ellementry_dw_<date>.dump \
-  | sudo -u postgres pg_restore --no-owner --role=dw_owner --exit-on-error -d ellementry_dw
+# /srv/ellementry/backups is 0700 ellementry-sync: copy the dump into postgres's private home for the restore.
+# The dump's two DEFAULT ACL entries (one FOR ROLE postgres) stop a --role=dw_owner restore with "permission denied to
+# change default privileges", so they are left out; 995_roles.sql below sets the right ones (restore test, 3 Dec 2026).
+sudo install -m 0600 -o postgres -g postgres /srv/ellementry/backups/ellementry_dw_<date>.dump /var/lib/postgresql/restore.dump
+sudo -u postgres sh -c 'pg_restore -l /var/lib/postgresql/restore.dump | grep -v "DEFAULT ACL" > /var/lib/postgresql/restore.list'
+sudo -u postgres pg_restore --no-owner --role=dw_owner --exit-on-error -L /var/lib/postgresql/restore.list \
+  -d ellementry_dw /var/lib/postgresql/restore.dump
+sudo rm /var/lib/postgresql/restore.dump /var/lib/postgresql/restore.list
 # grants, REVOKEs from PUBLIC, default privileges and ownership in code (S7); must run as a superuser
 sudo -u postgres psql -d ellementry_dw -v ON_ERROR_STOP=1 --single-transaction -f - \
   < /opt/ellementry/repo/warehouse/sql/995_roles.sql
@@ -311,6 +316,13 @@ python3.12 -m venv analytics/backend/.venv && analytics/backend/.venv/bin/pip in
 sudo install -d -m 0700 -o ellementry-sync -g ellementry-sync /srv/ellementry
 sudo install -d -m 0700 -o ellementry-sync -g ellementry-sync /srv/ellementry/exports /srv/ellementry/backups \
      /srv/ellementry/logs /srv/ellementry/logs/sync /srv/ellementry/logs/artifacts
+# the outboxes the laptop pulls from (steps 10.2 and 10.5), outside the private /srv/ellementry: readable by the group
+# ellementry-out, which deploy joins. RECEIVED.tsv is where the laptop confirms each file it has (deploy appends to it).
+sudo groupadd --system ellementry-out && sudo usermod -aG ellementry-out deploy
+sudo install -d -m 0750 -o root -g ellementry-out /srv/outbox
+sudo install -d -m 2750 -o root -g ellementry-out /srv/outbox/backups
+sudo install -d -m 2750 -o ellementry-sync -g ellementry-out /srv/outbox/exports
+sudo install -m 0660 -o ellementry-sync -g ellementry-out /dev/null /srv/outbox/exports/RECEIVED.tsv
 # the code expects ../exports and ../backups next to warehouse/ (dw.py backup writes to ../backups)
 cd /opt/ellementry/repo
 ln -s /srv/ellementry/exports exports
@@ -324,8 +336,9 @@ If `sync/daily.py` or `sync.env.example` (another helper is writing them) name t
 settings instead of the links.
 
 **Copying `exports/` from the laptop.** It holds customer data.
-- **Owner decision first:** the whole folder (2.7 GB, `_originals/` included), only what `reconcile.py` and future
-  re-loads need (`MANIFEST.tsv` and the canonical folders), or nothing (the warehouse only; then reconcile cannot run).
+- **Owner, 3 Dec 2026: the loaded warehouse only.** No export files go to the server: its `exports/` starts empty and
+  fills with its own downloads. The laptop keeps every file (`%USERPROFILE%/ellementry_archive` and its `exports/`).
+  The commands below are kept in case that changes.
 - Copy over SSH only, never through a share or a third party.
 - Windows has no rsync. Use WSL on the laptop, or `scp -r`.
 ```bash
@@ -348,13 +361,12 @@ sudo -u ellementry-sync sh -c 'cd /srv/ellementry/exports && awk -F"\t" "NR>1 {p
 ```
 **TO TEST:** the `file` column should be relative to `exports/`. Check one line with `head -2 MANIFEST.tsv`.
 
-**Retention rule (placeholder: owner decision).** About 65 MB of raw files a day.
-```bash
-# Example only; do not enable until the owner sets the rule. Raw daily downloads already filed and loaded:
-# sudo -u ellementry-sync find /srv/ellementry/exports/_inbox -type f -mtime +<days> -delete
-# Logs: keep 30 days (checklist C10)
-# sudo -u ellementry-sync find /srv/ellementry/logs -type f -mtime +30 -delete
-```
+**Retention (owner, 3 Dec 2026): 90 days on the server, every file on the laptop.** About 65 MB of downloads a day.
+- The daily job removes downloads older than `EXPORT_KEEP_DAYS=90`, and their filed copies (their `MANIFEST.tsv`
+  rows move to `MANIFEST_PRUNED.tsv`), **only once the laptop has confirmed its copy** (step 10.5).
+- The newest file of each source always stays.
+- It is a dry run until `EXPORT_PRUNE=apply` in `sync.env`: set that after the first few runs' logs look right.
+- Logs: 30 days (the nightly backup script, step 10.1).
 
 ---
 
@@ -754,95 +766,77 @@ names.
 
 ## 10. Backups
 
+The scripts are files in the repo (pre-cloud checklist Phase 6, 3 Dec 2026), not typed in here:
+- `deploy/linux/ellementry-backup`: the nightly backup;
+- `deploy/linux/ellementry-disk-check`: the hourly disk check;
+- `deploy/linux/backup.conf.example`: their settings;
+- `deploy/backup_retention.py`: the retention rule (tested: `deploy/tests/`);
+- `deploy/windows/pull_backups.ps1`: the off-server copy, run on the laptop.
+
 ### 10.1 What, where, how often
 - **Warehouse:**
-  - nightly `dw.py backup`, as `ellementry-sync` (dumps `0600` in `/srv/ellementry/backups`);
-  - the daily job also backs up before each load.
-- **App database:** a nightly `pg_dump` from the compose `db` container, as root (Docker access).
-- **Encryption:** each dump is encrypted with `age` to the owner's public key. Only the `.age` file leaves the server.
+  - nightly at 01:30, `dw.py backup` as `ellementry-sync` (dumps `0600` in `/srv/ellementry/backups`);
+  - the daily job also backs up before each load (`ellementry_dw_auto_*`; it keeps the newest 5 and removes the rest
+    after 14 days).
+- **App database:** a nightly `pg_dump` from the compose `db` container, checked with `pg_restore --list`.
+- **Encryption:** each new dump is encrypted with `age` to the owner's public key, into `/srv/outbox/backups`
+  (group `ellementry-out`, which `deploy` joins; read-only). Only these `.age` files leave the server.
 - **The private key never stays on the server.** Keep it on the owner's machine and on paper or in a password manager.
+- **Retention** (owner decision; proposed values in `backup.conf`): per family, the newest 3 dumps plus the newest of
+  each of the last 12 months. `.age` files in the outbox go after 7 days, logs after 30 (`problems.log` stays).
+  It is a **dry run** until `RETENTION=apply`: until then the script only logs what it would remove
+  (`/srv/ellementry/logs/backup.log`). Nothing is removed from a family whose newest dump is older than 3 days.
+- **Log:** `/srv/ellementry/logs/backup.log`; failures also go to `problems.log` and syslog.
 ```bash
+sudo apt-get install -y age
+cd /opt/ellementry/repo
 sudo install -m 0644 /dev/stdin /etc/ellementry/backup-recipients.txt <<'EOF'
 <age-recipient>
 EOF
-sudo tee /usr/local/sbin/ellementry-backup >/dev/null <<'EOF'
-#!/bin/sh
-# Nightly backups (deploy/SERVER_SETUP.md step 10). Writes one line to the problems log on any failure.
-set -u
-umask 077
-B=/srv/ellementry/backups
-LOG=/srv/ellementry/logs/problems.log
-STAMP=$(date +%Y-%m-%d_%H%M)
-fail() { echo "$(date '+%F %T') BACKUP PROBLEM: $1" >> "$LOG"; logger -p user.err -t ellementry-backup "$1"; }
-
-# 1. warehouse, through dw.py (verified dump, 0600)
-runuser -u ellementry-sync -- sh -c 'set -a; . /etc/ellementry/sync.env; set +a; cd /opt/ellementry/repo/warehouse && PYTHONDONTWRITEBYTECODE=1 .venv/bin/python dw.py backup' \
-  || fail "dw.py backup failed"
-
-# 2. the app's database from the compose container
-APP="$B/ellementry_analytics_$STAMP.dump"
-if docker exec ellementry-db-1 sh -c 'pg_dump -U "$POSTGRES_USER" -Fc ellementry_analytics' > "$APP.partial" \
-   && docker exec -i ellementry-db-1 pg_restore --list < "$APP.partial" > /dev/null; then
-  mv "$APP.partial" "$APP"; chown ellementry-sync:ellementry-sync "$APP"
-else
-  rm -f "$APP.partial"; fail "app database dump failed"
-fi
-
-# 3. encrypt tonight's dumps for the off-server copy
-for f in $(find "$B" -maxdepth 1 -name '*.dump' -newermt '-1 day'); do
-  [ -f "$f.age" ] || age -R /etc/ellementry/backup-recipients.txt -o "$f.age" "$f" || fail "age failed for $(basename "$f")"
-done
-chown ellementry-sync:ellementry-sync "$B"/*.age 2>/dev/null
-
-# 4. off the server: OWNER DECISION (see 10.2)
-# <copy command to <offsite-target>> || fail "off-server copy failed"
-
-# 5. retention: OWNER DECISION (proposed: the latest 3 plus one per month; the daily job keeps its own 10 "auto" dumps)
-# find "$B" -maxdepth 1 -name 'ellementry_*' -mtime +<days> -delete
-exit 0
-EOF
-sudo chmod 0750 /usr/local/sbin/ellementry-backup
-sudo tee /etc/systemd/system/ellementry-backup.service >/dev/null <<'EOF'
-[Unit]
-Description=Ellementry nightly backups (warehouse and app database)
-After=postgresql@18-main.service docker.service
-[Service]
-Type=oneshot
-ExecStart=/usr/local/sbin/ellementry-backup
-EOF
-sudo tee /etc/systemd/system/ellementry-backup.timer >/dev/null <<'EOF'
-[Unit]
-Description=Ellementry nightly backups
-[Timer]
-OnCalendar=*-*-* 01:30:00
-Persistent=true
-[Install]
-WantedBy=timers.target
-EOF
-sudo systemctl daemon-reload && sudo systemctl enable --now ellementry-backup.timer
-sudo systemctl start ellementry-backup.service && sudo ls -l /srv/ellementry/backups | tail
+sudo install -m 0644 deploy/linux/backup.conf.example /etc/ellementry/backup.conf      # then set the owner's values
+sudo install -m 0750 deploy/linux/ellementry-backup /usr/local/sbin/ellementry-backup
+sudo install -m 0755 deploy/linux/ellementry-disk-check /usr/local/sbin/ellementry-disk-check
+sudo install -m 0644 deploy/linux/ellementry-backup.service deploy/linux/ellementry-backup.timer \
+     deploy/linux/ellementry-disk-check.service deploy/linux/ellementry-disk-check.timer /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl enable --now ellementry-backup.timer ellementry-disk-check.timer
+sudo systemctl start ellementry-backup.service; sudo tail -20 /srv/ellementry/logs/backup.log
+sudo ls -l /srv/ellementry/backups /srv/outbox/backups
 ```
+The age key pair is made on the owner's machine (`age-keygen -o ellementry-backup.key`); only the `age1...` public
+line goes into `backup-recipients.txt`.
+
 **TO TEST:** `docker exec -i ... pg_restore --list` reads the dump from stdin. If it does not, check it with the host's
 pg_restore 18 instead.
 
 ### 10.2 Off the server (owner decision: where)
-- A backup kept only on the server is not a backup. Copy only the `.age` files.
-- Preferred: the off-site machine **pulls**, so the server holds no credentials for it. For example, from the laptop or
-  a storage box:
-  ```bash
-  rsync -a deploy@<server-ip>:/srv/ellementry/backups/*.age <local-folder>/
+- A backup kept only on the server is not a backup. Only the `.age` files are copied.
+- The off-site machine **pulls**, so the server holds no credentials for it. On the laptop (Windows has `ssh` and
+  `scp` built in), a daily scheduled task or by hand:
+  ```powershell
+  powershell -ExecutionPolicy Bypass -File deploy\windows\pull_backups.ps1 -Source deploy@<server-ip>:/srv/outbox/backups -Dest <folder outside OneDrive> -Prune
   ```
-  This needs `deploy` to have read access, e.g. a `backups-out` folder that the backup script copies the `.age` files
-  into.
-- Or the server pushes to `<offsite-target>` with a restricted key or `rclone`. Fill in step 4 of the script.
+  - It copies only new files and checks each one's sha256 against the server's.
+  - It refuses a folder inside OneDrive (backups hold customer data).
+  - `-Prune` applies the same retention rule to the copies there.
+  - Its log is `pull_backups.log` in that folder.
+- The laptop must be on at least once every 7 days (`OUTBOX_DAYS`), or the outbox copies it missed are gone. The
+  dumps themselves stay on the server under the retention rule.
+- Or the server pushes to `<offsite-target>` with a restricted key or `rclone`: add it as a step in
+  `ellementry-backup`.
 
 ### 10.3 Restore test (monthly; at least once before the switch)
+Done on the laptop on 3 Dec 2026 (checklist, Phase 6): every table of both databases matched live row for row, and
+reconcile on the restored warehouse agreed. On the server:
 ```bash
 # warehouse: restore into a scratch database, compare with the live one, drop it
 # (to test an off-site .age copy instead, decrypt it on the owner's machine first: age -d -i <key-file> -o x.dump x.dump.age)
 sudo -u postgres createdb -O dw_owner ellementry_dw_restoretest
-sudo -u ellementry-sync cat /srv/ellementry/backups/ellementry_dw_<date>.dump \
-  | sudo -u postgres pg_restore --no-owner --role=dw_owner --exit-on-error -d ellementry_dw_restoretest
+sudo install -m 0600 -o postgres -g postgres /srv/ellementry/backups/ellementry_dw_<date>.dump /var/lib/postgresql/restore.dump
+sudo -u postgres sh -c 'pg_restore -l /var/lib/postgresql/restore.dump | grep -v "DEFAULT ACL" > /var/lib/postgresql/restore.list'
+sudo -u postgres pg_restore --no-owner --role=dw_owner --exit-on-error -L /var/lib/postgresql/restore.list \
+  -d ellementry_dw_restoretest /var/lib/postgresql/restore.dump
+sudo rm /var/lib/postgresql/restore.dump /var/lib/postgresql/restore.list
 for db in ellementry_dw ellementry_dw_restoretest; do
   sudo -u postgres psql -d $db -At -c "SELECT '$db', (SELECT count(*) FROM mart.v_net_sales_daily), (SELECT round(sum(net_sales)) FROM mart.v_net_sales_daily)"
 done
@@ -856,49 +850,51 @@ docker compose -f /opt/ellementry/repo/analytics/docker-compose.yml exec -T db d
 ```
 - The two totals are examples: `mart.v_net_sales_daily.net_sales` and the number of dashboards. The totals that
   `reconcile.py` prints are just as good.
-- Equal numbers mean the restore is good.
+- Equal numbers mean the restore is good. A restore made while the daily job loads can differ from live: compare a
+  dump taken when nothing was loading.
 
 ### 10.4 Disk-space alert
-```bash
-sudo tee /usr/local/sbin/ellementry-disk-check >/dev/null <<'EOF'
-#!/bin/sh
-# Writes a problem line (and optionally a mail) when a filesystem the project uses is fuller than LIMIT percent.
-LIMIT=<80>
-LOG=/srv/ellementry/logs/problems.log
-for p in / /srv/ellementry /var/lib/postgresql /var/lib/docker; do
-  use=$(df --output=pcent "$p" 2>/dev/null | tail -1 | tr -dc '0-9')
-  [ -n "$use" ] && [ "$use" -ge "$LIMIT" ] || continue
-  msg="DISK PROBLEM: $p is ${use}% full (limit ${LIMIT}%)"
-  echo "$(date '+%F %T') $msg" >> "$LOG"
-  logger -p user.err -t ellementry-disk "$msg"
-  # optional mail, once a mail relay is set up (owner decision):
-  # echo "$msg" | mail -s "ellementry server disk" <alert-email>
-done
-EOF
-sudo chmod 0755 /usr/local/sbin/ellementry-disk-check
-sudo tee /etc/systemd/system/ellementry-disk-check.service >/dev/null <<'EOF'
-[Unit]
-Description=Ellementry disk-space check
-[Service]
-Type=oneshot
-ExecStart=/usr/local/sbin/ellementry-disk-check
-EOF
-sudo tee /etc/systemd/system/ellementry-disk-check.timer >/dev/null <<'EOF'
-[Unit]
-Description=Ellementry disk-space check, hourly
-[Timer]
-OnCalendar=hourly
-Persistent=true
-[Install]
-WantedBy=timers.target
-EOF
-sudo systemctl daemon-reload && sudo systemctl enable --now ellementry-disk-check.timer
-sudo /usr/local/sbin/ellementry-disk-check && sudo tail -3 /srv/ellementry/logs/problems.log 2>/dev/null
+- Installed in 10.1 (`ellementry-disk-check`, hourly).
+- It checks `/`, `/srv/ellementry`, `/var/lib/postgresql` and `/var/lib/docker` against `LIMIT` (80%).
+- It writes one line per full filesystem per day to `problems.log` and syslog, and a mail when `ALERT_EMAIL` is set
+  and a mail relay works (owner decision).
+- Try it once with `LIMIT=1` in `backup.conf`, then set it back.
+
+**Space plan** (measured on the laptop, 3 Dec 2026; checklist Phase 6):
+
+| Item | Now | Growth |
+|---|---|---|
+| Warehouse `ellementry_dw` | 2.8 GB | about 1.5 GB a month (mostly the daily stock snapshot, about 135,000 rows a day, kept for history) |
+| App database | 0.2 GB | small |
+| `exports/` | 2.9 GB (incl. `_originals` 1.0 GB, `_inbox` 0.9 GB) | about 2 GB a month, almost all `_inbox`: about 65 MB of raw downloads a day (measured 1–3 Dec) |
+| Warehouse dumps (each) | 0.17 GB | grows with the warehouse |
+| Dumps kept (3 + 12 monthly + 5 auto + 1 nightly) | about 3.5 GB | grows with the warehouse |
+| Docker images and build cache | a few GB | `docker builder prune` after builds |
+
+- On a 100 GB disk that is about 10 GB now.
+- After a year: about 60 GB if nothing is cleaned, or about 35 GB with the `_inbox` retention rule (step 4, owner
+  decision: the raw downloads are filed and loaded the same day, so they can go after a few weeks).
+- The growth figures are estimates from 8 days of data. Check them after the first month on the server.
+- Not needed on the server: the trial copy `ellementry_dw_trial` (2.7 GB) and the test databases.
+
+### 10.5 The laptop's copy of every download (owner, 3 Dec 2026)
+- **The server keeps 90 days; the laptop keeps every file.**
+- After each run the daily job copies every new download into `/srv/outbox/exports`, sorted as
+  `<source>/<type>/<YYYY>/<YYYY-MM>/<YYYY-MM-DD>__<file>` (`deploy/export_archive.py`; `ARCHIVE_INDEX.tsv` lists
+  each file with its sha256).
+- The laptop pulls them into its archive (`%USERPROFILE%\ellementry_archive`, the same one the laptop's own daily
+  job fills), checks each sha256, and then confirms it in the outbox's `RECEIVED.tsv`.
+- The next daily run removes the outbox copies the laptop has confirmed, and the working downloads older than 90 days
+  that the laptop has confirmed. **A file the laptop has not confirmed is never removed**, so a laptop that is off for
+  a week loses nothing.
+- Settings in `/etc/ellementry/sync.env`: `EXPORT_ARCHIVE_DIR=/srv/outbox/exports`, `EXPORT_KEEP_DAYS=90`,
+  `EXPORT_PRUNE=apply` (after a few dry runs).
+
+On the laptop, by hand or as a daily scheduled task after 08:00:
+```powershell
+powershell -ExecutionPolicy Bypass -File deploy\windows\pull_exports.ps1 -Source deploy@<server-ip>:/srv/outbox/exports
 ```
-Space plan from the checklist:
-- today: databases about 7.7 GB and exports 2.7 GB;
-- growth: about 2 GB a month on the 100 GB disk;
-- Docker images and build cache also grow: `docker system df`, and `docker builder prune` after builds.
+Its log is `pull_exports.log` in the archive. It refuses a folder inside OneDrive.
 
 ---
 
