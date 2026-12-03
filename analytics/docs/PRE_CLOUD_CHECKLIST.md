@@ -147,8 +147,15 @@ Kept on purpose: `update_dashboard_widgets.py` (the only way to edit the Stock a
 - [x] `pip-audit` on the 3 requirements files (3 Dec): **no known vulnerabilities.**
 - [x] `npm audit` on the frontend (3 Dec): 2 high advisories, both in `react-router` 7.18.4 (pinned): a denial of
   service in server-side rendering and prototype pollution in its data-loader deserialiser. This app renders only in
-  the browser and uses neither, so the practical risk is low. The fix is the patch release 7.18.7: **owner's OK needed
-  to download it** (then build, type check, and open every page).
+  the browser and uses neither, so the practical risk is low. The fix is the patch release 7.18.7: owner's OK
+  (3 Dec 2026), **done**: `react-router-dom` pinned to 7.18.7 (with `react-router` 7.18.7 and `set-cookie-parser`
+  2.7.3, nothing else moved); `npm run build` (type check first) passes; all 22 pages opened in the app, no error
+  (the only 403s are the switched-off memory, data issues and alerts features).
+- [x] New since: `npm audit` showed **1 moderate**, `postcss-selector-parser` 6.1.4 (GHSA-rj75-hqrm-r3gf, slow
+  parsing of a huge flat CSS selector). Build time only: Tailwind parses our own CSS with it; it is not in the app
+  users load. Owner's OK (3 Dec 2026), **done**: `npm audit fix` took it to 6.1.6 (which drops its `cssesc`
+  dependency); nothing else moved. `npm audit`: **0 vulnerabilities**. Build passes; the generated CSS is
+  byte-for-byte the same as before the fix.
 - [x] Exact versions pinned (Phase 5, 3 Dec).
 
 ## Phase 4: security
