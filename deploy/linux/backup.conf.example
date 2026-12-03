@@ -1,0 +1,17 @@
+# /etc/ellementry/backup.conf (root 0644; no secrets here). Read by ellementry-backup and ellementry-disk-check.
+# Every value below is a proposal; the owner decides (pre-cloud checklist, "Decisions needed from the owner").
+
+# Dumps: per family (warehouse, app database) keep the newest KEEP plus the newest of each of the last MONTHS months.
+# The daily job's ellementry_dw_auto_* dumps follow their own rule (newest 5, the rest after 14 days).
+KEEP=3
+MONTHS=12
+# dry-run: only log what would be removed. apply: remove it (dumps, outbox .age files, logs).
+RETENTION=dry-run
+# Encrypted copies wait in /srv/outbox/backups this many days for the off-server copy to fetch them.
+OUTBOX_DAYS=7
+# Logs older than this are removed (problems.log is kept).
+LOG_DAYS=30
+
+# Disk alert: percent full, and an address to mail (empty: problems log and syslog only).
+LIMIT=80
+ALERT_EMAIL=

@@ -1,0 +1,6 @@
+[Unit]
+Description=Ellementry disk-space check
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/ellementry-disk-check

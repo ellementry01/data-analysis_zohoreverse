@@ -1,0 +1,7 @@
+[Unit]
+Description=Ellementry nightly backups (warehouse and app database)
+After=postgresql@18-main.service docker.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/ellementry-backup

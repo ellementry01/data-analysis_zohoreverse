@@ -1,0 +1,73 @@
+#!/bin/sh
+# Nightly backups on the server (deploy/SERVER_SETUP.md step 10; pre-cloud checklist Phase 6, 3 Dec 2026).
+# Installed as /usr/local/sbin/ellementry-backup, run as root by ellementry-backup.timer (01:30).
+#   1. warehouse dump through dw.py (verified, 0600)
+#   2. the app's database from the compose container (verified)
+#   3. each new dump encrypted with age into the outbox, the only folder the off-server copy reads
+#   4. retention: dumps by deploy/backup_retention.py, outbox .age files after OUTBOX_DAYS, logs after LOG_DAYS
+# Any failure writes one line to the problems log and to syslog; the script still does the other steps.
+# Settings: /etc/ellementry/backup.conf (see backup.conf.example). Retention is a dry run until RETENTION=apply.
+set -u
+umask 077
+
+REPO=/opt/ellementry/repo
+B=/srv/ellementry/backups
+OUTBOX=/srv/outbox/backups
+LOGS=/srv/ellementry/logs
+LOG=$LOGS/problems.log
+RECIPIENTS=/etc/ellementry/backup-recipients.txt
+APP_CONTAINER=ellementry-db-1
+KEEP=3
+MONTHS=12
+RETENTION=dry-run
+OUTBOX_DAYS=7
+LOG_DAYS=30
+[ -r /etc/ellementry/backup.conf ] && . /etc/ellementry/backup.conf
+
+STAMP=$(date +%Y-%m-%d_%H%M)
+PROBLEMS=0
+note() { echo "$(date '+%F %T') backup: $1" >> "$LOGS/backup.log"; }
+fail() { PROBLEMS=$((PROBLEMS + 1)); echo "$(date '+%F %T') BACKUP PROBLEM: $1" >> "$LOG"; logger -p user.err -t ellementry-backup "$1"; note "PROBLEM $1"; }
+note "start"
+
+# 1. warehouse
+runuser -u ellementry-sync -- sh -c "set -a; . /etc/ellementry/sync.env; set +a; cd $REPO/warehouse && PYTHONDONTWRITEBYTECODE=1 .venv/bin/python dw.py backup $B/ellementry_dw_$STAMP.dump" \
+  >> "$LOGS/backup.log" 2>&1 || fail "dw.py backup failed"
+
+# 2. the app's database
+APP="$B/ellementry_analytics_$STAMP.dump"
+if docker exec "$APP_CONTAINER" sh -c 'pg_dump -U "$POSTGRES_USER" -Fc "$POSTGRES_DB"' > "$APP.partial" 2>> "$LOGS/backup.log" \
+   && [ -s "$APP.partial" ] \
+   && docker exec -i "$APP_CONTAINER" pg_restore --list < "$APP.partial" > /dev/null 2>> "$LOGS/backup.log"; then
+  mv "$APP.partial" "$APP"; chown ellementry-sync:ellementry-sync "$APP"; chmod 0600 "$APP"
+else
+  rm -f "$APP.partial"; fail "app database dump failed"
+fi
+
+# 3. encrypt tonight's dumps into the outbox (only .age files ever leave the server)
+if [ ! -s "$RECIPIENTS" ]; then
+  fail "no age recipient in $RECIPIENTS: nothing encrypted for the off-server copy"
+else
+  install -d -m 2750 -o root -g ellementry-out "$OUTBOX"
+  for f in "$B/ellementry_dw_$STAMP.dump" "$APP"; do
+    [ -f "$f" ] || continue
+    out="$OUTBOX/$(basename "$f").age"
+    if age -R "$RECIPIENTS" -o "$out.partial" "$f"; then
+      mv "$out.partial" "$out"; chgrp ellementry-out "$out"; chmod 0640 "$out"
+    else
+      rm -f "$out.partial"; fail "age failed for $(basename "$f")"
+    fi
+  done
+fi
+
+# 4. retention
+if [ "$RETENTION" = apply ]; then FLAG=--apply; else FLAG=; fi
+python3 "$REPO/deploy/backup_retention.py" "$B" --keep "$KEEP" --months "$MONTHS" $FLAG >> "$LOGS/backup.log" 2>&1 \
+  || fail "backup retention reported a problem"
+if [ "$RETENTION" = apply ]; then
+  find "$OUTBOX" -maxdepth 1 -name '*.age' -mtime +"$OUTBOX_DAYS" -delete 2>/dev/null
+  find "$LOGS" -type f -name '*.log*' ! -name problems.log -mtime +"$LOG_DAYS" -delete 2>/dev/null
+fi
+
+note "end, $PROBLEMS problem(s)"
+exit "$([ "$PROBLEMS" -eq 0 ] && echo 0 || echo 1)"

@@ -1,0 +1,30 @@
+#!/bin/sh
+# Hourly disk-space check on the server (deploy/SERVER_SETUP.md step 10.4; pre-cloud checklist Phase 6).
+# Installed as /usr/local/sbin/ellementry-disk-check, run by ellementry-disk-check.timer.
+# Writes one problem line (problems log and syslog) per filesystem fuller than LIMIT percent, at most once a day each,
+# and a mail when ALERT_EMAIL is set and a mail relay works (owner decision). Settings: /etc/ellementry/backup.conf.
+set -u
+LIMIT=80
+ALERT_EMAIL=
+LOG=/srv/ellementry/logs/problems.log
+STATE=/run/ellementry-disk-check
+[ -r /etc/ellementry/backup.conf ] && . /etc/ellementry/backup.conf
+mkdir -p "$STATE"
+
+for p in / /srv/ellementry /var/lib/postgresql /var/lib/docker; do
+  [ -e "$p" ] || continue
+  use=$(df --output=pcent "$p" 2>/dev/null | tail -1 | tr -dc '0-9')
+  [ -n "$use" ] && [ "$use" -ge "$LIMIT" ] || continue
+  dev=$(df --output=source "$p" | tail -1 | tr -c 'A-Za-z0-9\n' '_')
+  mark="$STATE/$dev.$(date +%F)"
+  [ -e "$mark" ] && continue                      # one alert per filesystem per day
+  touch "$mark"
+  msg="DISK PROBLEM: $p is ${use}% full (limit ${LIMIT}%)"
+  echo "$(date '+%F %T') $msg" >> "$LOG"
+  logger -p user.err -t ellementry-disk "$msg"
+  if [ -n "$ALERT_EMAIL" ] && command -v mail >/dev/null 2>&1; then
+    printf '%s\n\nTop folders:\n%s\n' "$msg" "$(du -xsh /srv/ellementry/* /var/lib/postgresql /var/lib/docker 2>/dev/null | sort -rh | head)" \
+      | mail -s "ellementry server: disk ${use}% full" "$ALERT_EMAIL"
+  fi
+done
+exit 0

@@ -280,12 +280,40 @@ Found: the two `.env` files hold real keys in plain text inside the OneDrive fol
 - **Widget check** is now in the repo: `analytics/scripts/widget_check.py` (`--base`, `--workspace`, with `ELLEMENTRY_API_TOKEN` when sign-in is on).
 
 ## Phase 6: backups and space
-- [ ] Copy one backup off the server every night, to the laptop or other storage. A backup kept only on the server is not a backup.
-- [ ] Test a restore into a new database and compare totals.
-- [ ] Plan the space on the 100 GB disk:
-  - today: databases about 7.7 GB, exports 2.7 GB;
-  - growth: about 2 GB a month;
-  - add a disk-space alert.
+- [x] Copy one backup off the server every night (3 Dec, ready for the server; not committed):
+  - `deploy/linux/ellementry-backup` (nightly 01:30): warehouse and app dumps, verified, encrypted with age into
+    `/srv/outbox/backups`;
+  - the laptop pulls them with `deploy/windows/pull_backups.ps1` (sha256 checked; refuses a OneDrive folder; tested
+    on a local folder);
+  - retention `deploy/backup_retention.py` (owner, 3 Dec: newest 3 plus one per month for 12 months; 8 tests).
+    Dry run on the laptop's `backups/`: 23 old dumps (1.5 GB) would go. Nothing removed.
+- [x] Test a restore into a new database and compare totals (3 Dec, 11:11–11:30, laptop):
+  - **warehouse:** fresh dump (185 MB) restored into `ellementry_dw_restoretest`. All 122 tables equal to live, row
+    for row (11.4 million rows); reconcile on the restored copy: 31 of 31.
+  - **app database:** all 81 tables equal (10 dashboards, 105 widgets).
+  - **Found:** the dump's 2 `DEFAULT ACL` entries (one FOR ROLE postgres) stop a `--role=dw_owner --exit-on-error`
+    restore. The runbook's restore commands (steps 2.5 and 10.3) now leave them out (`pg_restore -l | grep -v`);
+    `995_roles.sql` sets the right ones. Tested.
+  - Both test databases dropped afterwards.
+- [x] Space plan and disk alert (3 Dec): runbook step 10.4 table. About 10 GB now, about 35 GB after a year with
+  the 90-day download rule. Hourly `deploy/linux/ellementry-disk-check` (80%).
+- [x] **Downloads (owner, 3 Dec): the server keeps 90 days, the laptop keeps every file.**
+  - `deploy/export_archive.py` sorts every download into `<source>/<type>/<YYYY>/<YYYY-MM>/<YYYY-MM-DD>__<file>`
+    (11 tests).
+  - The laptop's archive is `C:\Users\rajat\ellementry_archive`, outside OneDrive. The 180 downloads since October
+    are already copied in (938 MB, each sha256-checked).
+  - `run_daily.ps1` adds each new day's files to it.
+  - On the server, `sync.daily` fills `/srv/outbox/exports`; the laptop pulls with `deploy/windows/pull_exports.ps1`
+    and confirms each file.
+  - Only confirmed files are removed from the server (end-to-end test on local folders passed).
+  - `reconcile.py --files-window` (server only) compares just the dates the files cover. Without the flag its output
+    is identical to the 11:09 run.
+- [ ] **Owner question, found by the server-like reconcile test:** 39 October retail lines (30 bills, ₹98,823,
+  08 Jaipur Branch online orders) are in the warehouse from the 21 Oct hand export but in no daily Expand export
+  since. Possibly cancelled in Expand later; to confirm there. The warehouse keeps a bill until a newer file lists it,
+  so it still counts them. On the server, reconcile will show this as 3 DIFF lines until it is settled.
+- Also fixed: `ellementry-daily.service` named a log folder that does not exist (`/srv/ellementry/expand-data-sync/logs`),
+  so systemd would not have started it. It is now `/srv/ellementry/logs`, plus `/srv/outbox/exports`.
 
 ## Phase 7: documents
 - [ ] Bring the warehouse README and context 08 up to 2.30.
@@ -294,11 +322,17 @@ Found: the two `.env` files hold real keys in plain text inside the OneDrive fol
 
 ## Decisions needed from the owner
 1. ~~`.ua/` (1.4 GB): what is it? Can it go?~~ Owner, 2 Dec: **keep it for now.** It stays on the laptop and does not go to the server.
-2. The backup retention rule. Proposed: the latest 3 plus one per month.
-3. Do raw customer exports go to the server, or only the loaded warehouse?
-4. Vault now, or encrypted env files first and Vault later?
+2. ~~The backup retention rule.~~ Owner, 3 Dec: **the proposal** (newest 3 plus one per month for 12 months; outbox
+   copies 7 days; logs 30 days). Set as `RETENTION=apply` in `backup.conf` on the server. Still open: where the
+   off-server copy goes (proposed: the laptop pulls, into a folder outside OneDrive).
+3. Do raw customer exports go to the server, or only the loaded warehouse? Owner, 3 Dec: leaning **warehouse only**.
+   Open point: `reconcile.py` (the 31 checks after each load) reads the filed export history, so with no history on
+   the server it cannot agree. Options in the 3 Dec reply; waiting for the owner's pick.
+4. ~~Vault now, or encrypted env files first?~~ Owner, 3 Dec: **Vault from the start.** Runbook step 5 to be
+   rewritten for it.
 5. Who signs the portals in once from the server, if they ask for new-device checks?
-6. Can I create the SSH key, and make the server security changes? Where is the server located?
+6. Can I create the SSH key, and make the server security changes? ~~Where is the server located?~~ Owner, 3 Dec:
+   **India.**
 
 ## Suggested order and rough effort
 | Phase | Effort | Notes |
