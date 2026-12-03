@@ -4,13 +4,16 @@ Written 3 Dec 2026. For whoever looks after the Linux server once it is set up.
 - The one-time setup is `deploy/SERVER_SETUP.md`. This file only covers running it day to day.
 - **Nothing is on the server yet.** Every command below is copied from `SERVER_SETUP.md` (cited as "step N") or from a
   unit or script file in the repo (cited by its path). Nothing here has been run on a server.
-- A command marked \* is a standard systemd, Docker, journalctl, fail2ban or ufw command that SERVER_SETUP does not
+- A command marked \* is a standard systemd, Docker, journalctl or ssh command that SERVER_SETUP does not
   write out. Where a task needs a project-specific procedure SERVER_SETUP does not have, this file says **"not defined
   yet (SERVER_SETUP has no step for it)"**.
   Do not make one up on the server; add the step to SERVER_SETUP first.
 - Lines marked **TO TEST** in SERVER_SETUP stay untested here too.
 - `<angle brackets>` are placeholders, as in SERVER_SETUP. Never put a password, key, token or customer data in this
   file, in git or in chat.
+
+**Shared server (owner, 3 Dec 2026):** the server also runs other projects. We change only what is ours; the
+server-wide steps (SSH hardening, firewall, automatic updates, fail2ban) are DEFERRED (SERVER_SETUP 1.1, 1.3, 1.4).
 
 The laptop's own runbooks stay in `analytics/docs/RUNBOOKS.md` (Claude down, spend cap, someone leaves, and so on).
 The laptop's operations are in `analytics/docs/context/07-operations.md`.
@@ -29,11 +32,12 @@ The laptop's operations are in `analytics/docs/context/07-operations.md`.
 | Daily job | `ellementry-daily.timer` starts `ellementry-daily.service` as user `ellementry-sync` (step 9; `expand-data-sync/deploy/linux/`) | 07:07 India time; runs late if the server was off (`Persistent=true`) | code `/opt/ellementry/repo/expand-data-sync`; data `/srv/ellementry/exports`; logs `/srv/ellementry/logs/sync`; outbox `/srv/outbox/exports`; portal profiles under `/var/lib/ellementry-sync` | none |
 | Nightly backup | `ellementry-backup.timer` starts `ellementry-backup.service`, as root (step 10.1; `deploy/linux/`) | 01:30 | dumps `/srv/ellementry/backups`; encrypted copies `/srv/outbox/backups`; log `/srv/ellementry/logs/backup.log`; settings `/etc/ellementry/backup.conf` | none |
 | Disk and Vault check | `ellementry-disk-check.timer` starts `ellementry-disk-check.service` (step 10.4; `deploy/linux/`) | hourly | writes to `/srv/ellementry/logs/problems.log` and syslog | none |
-| Firewall, fail2ban, SSH | ufw, fail2ban, `ssh` (steps 1.3, 1.4) | always | `/etc/ssh/sshd_config.d/10-ellementry.conf`, `/etc/fail2ban/jail.d/sshd.local` | 22 (public) |
+| SSH | the server's own `ssh`, shared with the other projects; we log in as `deploy` with our key (1.2). Hardening, firewall and fail2ban are **DEFERRED** (1.3, 1.4; owner, 3 Dec 2026) | always | nothing of ours in `/etc/ssh`; no ufw or fail2ban set up by us | 22 (public) |
 | Off-server copies | the laptop pulls over SSH: `deploy/windows/pull_backups.ps1`, `deploy/windows/pull_exports.ps1` (steps 10.2, 10.5) | daily on the laptop, by hand or a scheduled task | laptop: `%USERPROFILE%\ellementry_backups`; `%USERPROFILE%\ellementry_archive` | 22 |
 
 Users (step 1.2):
-- `deploy`: the only SSH login. It pulls the code and runs `docker compose`.
+- `deploy`: our project's SSH login, with our key (the server is shared; other logins are not ours). It pulls the code
+  and runs `docker compose`.
 - `ellementry-sync`: no login. It runs the daily job and `dw.py`, and owns `/srv/ellementry`.
 
 ---
@@ -49,16 +53,15 @@ Run the `docker compose` lines as `deploy`, from `/opt/ellementry/repo/analytics
 | PostgreSQL (warehouse) | `sudo systemctl start postgresql@18-main`* | `sudo systemctl stop postgresql@18-main`* (stop the daily timer first) | `sudo systemctl restart postgresql@18-main` (2.3) | `pg_lsclusters` (2.1): expect `18 main 5432 online` |
 | App database only | `docker compose up -d db && docker compose ps db` (6.3) | `docker compose stop db`* (stops the app's data too) | `docker compose restart db`* | `docker compose ps db` (6.3): wait for "healthy" |
 | App | `docker compose up -d` (6.4) | `docker compose stop app`* | `docker compose up -d --force-recreate app` (6.4, 7.3, 8): required after any change to `.env` | `docker compose ps` (6.4): app "healthy"; `curl -sI https://<domain>/api/health \| head -1` (7.1): expect `HTTP/2 200` |
-| Docker itself | `sudo systemctl start docker`* | `sudo systemctl stop docker`* (stops the app) | `sudo systemctl restart docker` (1.5) | `systemctl status docker`* |
+| Docker itself | `sudo systemctl start docker`* | **shared:** do not stop or restart it without the other projects (it stops their containers too) | **shared**, as Stop (1.5) | `systemctl status docker`* |
 | Caddy | `sudo systemctl start caddy`* | `sudo systemctl stop caddy`* (the site goes offline) | after a Caddyfile change: `sudo caddy validate --config /etc/caddy/Caddyfile && sudo systemctl reload caddy` (7.1) | `curl -sI https://<domain>/api/health \| head -1` (7.1) |
 | nginx (if used instead) | `sudo systemctl start nginx`* | `sudo systemctl stop nginx`* | `sudo nginx -t && sudo systemctl reload nginx` (7.2) | `systemctl status nginx`* |
 | Daily job timer | `sudo systemctl enable --now ellementry-daily.timer` (9; the timer file's header) | `sudo systemctl disable --now ellementry-daily.timer`* (step 11.2 item 4 "stop the timer"; a run already going is not stopped) | `sudo systemctl restart ellementry-daily.timer`* | `systemctl list-timers ellementry-daily.timer` (the timer file's header; step 9) |
 | Daily job, one run now | `sudo systemctl start ellementry-daily.service` (9; the service file's header) | `sudo systemctl stop ellementry-daily.service`* (stops a run in progress) | not applicable | section 5 |
 | Backup and disk-check timers | `sudo systemctl enable --now ellementry-backup.timer ellementry-disk-check.timer` (10.1) | `sudo systemctl disable --now ellementry-backup.timer`* (and the same for the disk check) | not applicable | `systemctl list-timers 'ellementry-*'`* |
 | Backup, one run now | `sudo systemctl start ellementry-backup.service; sudo tail -20 /srv/ellementry/logs/backup.log` (10.1) | not applicable | not applicable | `sudo ls -l /srv/ellementry/backups /srv/outbox/backups` (10.1) |
-| SSH | always on | do not stop it (it is the only way in) | `sudo sshd -t && sudo systemctl restart ssh` (1.3); keep the current session open until a new key login works | `sudo sshd -T \| grep -Ei 'passwordauth\|permitroot'` (1.3) |
-| fail2ban | `sudo systemctl enable --now fail2ban` (1.4) | `sudo systemctl stop fail2ban`* | `sudo systemctl restart fail2ban`* | `sudo fail2ban-client status sshd` (1.4); unban: `sudo fail2ban-client set sshd unbanip <address>`* |
-| Firewall | `sudo ufw enable` (1.4) | do not disable it | `sudo ufw reload`* | `sudo ufw status verbose` (1.4) |
+| SSH | always on; **shared** | do not stop it (it is the only way in, for every project) | not ours: no `/etc/ssh` change while 1.3 is deferred | `sudo sshd -T \| grep -Ei 'passwordauth\|permitroot'` (1.3) |
+| fail2ban, firewall | **DEFERRED** (1.3, 1.4; owner, 3 Dec 2026): not set up by us until the other projects agree | – | – | our ports closed inside the project: `sudo ss -tulpn` (1.4) shows none of ours on `0.0.0.0` or `[::]` |
 
 \* A standard command, not written in SERVER_SETUP. Every other command is from the step named.
 
@@ -422,4 +425,4 @@ The pieces SERVER_SETUP does define, to reuse once an update step is written:
 | `DISK PROBLEM: <path> is N% full` | `problems.log` | section 8 |
 | Reconcile shows 3 DIFF lines | run log, "check the totals" | known until the owner settles the 39 October retail lines (checklist Phase 6) |
 | Laptop's `pull_exports.ps1` or `pull_backups.ps1` exits 1 | `pull_exports.log` / `pull_backups.log` on the laptop | read the message; then pull again. Pull at least every 7 days |
-| Cannot log in over SSH | from the open session: `sudo sshd -T \| grep -Ei 'passwordauth\|permitroot'` (1.3); `sudo fail2ban-client status sshd` (1.4) | key login only, user `deploy`; unban: `sudo fail2ban-client set sshd unbanip <address>`* |
+| Cannot log in over SSH | `ssh -v -i $HOME\.ssh\ellementry_server deploy@<server-ip>` from the laptop*; `/home/deploy/.ssh/authorized_keys` (1.2) | user `deploy` with our key. The SSH settings are shared and not ours (1.3 deferred): ask whoever runs the server before changing anything |

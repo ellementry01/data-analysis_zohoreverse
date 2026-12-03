@@ -161,8 +161,8 @@ Kept on purpose: `update_dashboard_widgets.py` (the only way to edit the Stock a
 - [x] App sign-in: built and enforced. In `dev` mode the app refuses any address that is not localhost, and
   `AUTH_MODE=google` refuses to start without the Google settings (tests in `test_identity.py`, `test_security_*`).
   It is switched on at server step 8, with a Google sign-in client the owner creates; nothing more to do on the laptop.
-- [ ] **Owner:** confirm the Gmail OAuth consent screen is set to **Internal** (Google Cloud console -> APIs & Services
-  -> OAuth consent screen -> "User type"). Not checked by me: Claude in Chrome was not connected on 3 Dec.
+- [x] Gmail OAuth consent screen set to **Internal** (Google Cloud console -> APIs & Services -> OAuth consent screen
+  -> "User type"): owner, 3 Dec 2026, done.
 - [x] Customer data on the server (owner, 3 Dec): the loaded warehouse only; downloads kept 90 days there.
 
 ### Phase 4 results (2 Dec 2026, evening)
@@ -397,8 +397,24 @@ Found: the two `.env` files hold real keys in plain text inside the OneDrive fol
 5. ~~Who signs the portals in once from the server, if they ask for new-device checks?~~ Owner, 3 Dec: **the
    automation, no person.** The current sign-in (emailed codes read automatically) is used as it is; if a portal
    blocks it on the server, it is dealt with then (runbook section on signing the portals back in).
-6. Can I create the SSH key, and make the server security changes? ~~Where is the server located?~~ Owner, 3 Dec:
-   **India.**
+6. ~~Can I create the SSH key, and make the server security changes?~~ ~~Where is the server located?~~ Owner, 3 Dec:
+   **India.** Owner, 3 Dec: **the server is shared with other projects, so for now only what affects our project:**
+   - create our own SSH key on the laptop and add it to the server; password login stays on for everyone else;
+   - run our project under its own user accounts and folders;
+   - keep our database and app closed to the internet, set inside our project only (no server firewall change).
+
+   **Deferred** until the other projects on the server agree (NOT done at setup): turning off password login and root
+   login; the server firewall; automatic security updates; fail2ban.
+
+   **Before setup:** only look at the server, changing nothing: what runs there, which ports are in use, who logs in
+   and how (SERVER_SETUP step 0, new). SERVER_SETUP 1.1, 1.3 and 1.4 and the runbook mark the deferred steps.
+
+   Found while updating the documents; to settle after step 0 (not decided):
+   - Other steps that touch the whole server are marked **SHARED: decide after step 0**: the time zone (our 07:07 run
+     needs IST), a full `apt upgrade`, Docker's `daemon.json` and restart, an existing PostgreSQL (use our own cluster
+     on a free port), an existing web server on 80/443 (add our site to it instead of Caddy), ports already in use.
+   - While password login is on server-wide, `deploy` (sudo) can also be logged into with its password. Limiting
+     only `deploy` to its key needs a `Match User deploy` block in the shared sshd settings: owner's yes needed.
 
 ## Suggested order and rough effort
 | Phase | Effort | Notes |

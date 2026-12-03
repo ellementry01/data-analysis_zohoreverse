@@ -38,26 +38,75 @@ Never put a real password, key or token in this file, in git or in chat.
 | `/opt/vault/data`, `/etc/vault-agent` | `vault` 0700 / `root` 0700 | Vault's encrypted store; the Agent's sign-in and templates. |
 | Docker volumes `ellementry_pgdata`, `ellementry_uploads` | Docker | The app's database and uploads. |
 
+**Shared server (owner decision, 3 Dec 2026).** The server also runs other projects, so setup does only what affects
+this project:
+- our own SSH key (made on the laptop) for our own user; password login stays on for everyone else;
+- our own user accounts and folders;
+- our database and app closed to the internet, set inside our project only (localhost binds), no server firewall change.
+
+**DEFERRED** until the other projects on the server agree. Do NOT do these at setup: turning off password login and root
+login (1.3), the server firewall (1.4, and the ufw rule in 6.1 option B), automatic security updates (1.1), fail2ban
+(1.4).
+
+---
+
+## 0. Look at the server first (read only, before anything is installed)
+
+Change nothing in this step: no install, no restart, no config edit. Write the answers into the checklist (decision 6);
+some later steps depend on them (marked **SHARED: decide after step 0**).
+```bash
+# the machine
+cat /etc/os-release; uptime; nproc; free -h; df -h
+timedatectl                                   # its time zone: the other projects depend on it too
+# what runs
+systemctl list-units --type=service --state=running --no-pager
+command -v docker && sudo docker ps --format 'table {{.Names}}\t{{.Image}}\t{{.Ports}}'
+cat /etc/docker/daemon.json 2>/dev/null
+command -v pg_lsclusters && pg_lsclusters      # an existing PostgreSQL? which version and port
+systemctl is-active nginx apache2 caddy 2>/dev/null   # a web server already on 80/443?
+# which ports are in use (and on which address: 0.0.0.0 means open to the internet if nothing filters it)
+sudo ss -tulpn
+# who logs in and how
+getent passwd | awk -F: '$3 >= 1000 || $1 == "root" {print $1, $7}'
+sudo sshd -T | grep -Ei '^(port|permitrootlogin|passwordauthentication|pubkeyauthentication|allowusers|allowgroups) '
+ls /etc/ssh/sshd_config.d/
+last -n 30
+sudo journalctl -u ssh --since -7d --no-pager | grep -oE 'Accepted (password|publickey) for [^ ]+' | sort | uniq -c
+# what is already set server-wide (read only)
+sudo ufw status verbose 2>/dev/null; systemctl is-active fail2ban unattended-upgrades 2>/dev/null
+cat /etc/apt/apt.conf.d/20auto-upgrades 2>/dev/null
+```
+Settle before step 1, with the owner, from what step 0 shows:
+- **Time zone.** Our 07:07 run and PostgreSQL's default time zone need IST. If the server is not on IST, changing it
+  affects the other projects: keep it and set the time zone per unit instead (TO DECIDE).
+- **Docker** already installed: use it as it is; do not replace `/etc/docker/daemon.json` or restart Docker (1.5).
+- **PostgreSQL** already installed: a separate cluster or database for us, on a port nobody uses (step 2; TO DECIDE).
+- **A web server already on 80/443:** add our site to it instead of installing Caddy (step 7; TO DECIDE).
+- **Ports** 8000, 5433, 5432, 8200 already taken: pick others for our project.
+
 ---
 
 ## 1. Base system
 
 ### 1.1 Packages, time zone, security upgrades
 ```bash
-sudo apt update && sudo apt full-upgrade -y
-sudo apt install -y git curl ca-certificates gnupg rsync age ufw fail2ban unattended-upgrades \
-                    python3.12 python3.12-venv acl
-# The 07:07 run and PostgreSQL's default time zone depend on this. Set it BEFORE installing PostgreSQL (step 2):
-# initdb copies the system time zone into the new cluster.
-sudo timedatectl set-timezone Asia/Kolkata
+# SHARED: decide after step 0. A full upgrade updates the other projects' packages too; install only what we need:
+sudo apt update
+sudo apt install -y git curl ca-certificates gnupg rsync age python3.12 python3.12-venv acl
+# The 07:07 run and PostgreSQL's default time zone depend on this. SHARED: only if step 0 shows IST already, or the
+# owner and the other projects agree; otherwise see step 0. Set before installing PostgreSQL (initdb copies it).
+# sudo timedatectl set-timezone Asia/Kolkata
 timedatectl                       # expect: Time zone: Asia/Kolkata (IST, +0530); NTP service: active
-# Security updates every day. Automatic reboots stay off unless the owner decides otherwise.
-sudo dpkg-reconfigure -plow unattended-upgrades          # answer Yes
-cat /etc/apt/apt.conf.d/20auto-upgrades                  # expect both lines "1"
+```
+**DEFERRED (owner, 3 Dec 2026): automatic security updates.** Server-wide; only once the other projects agree:
+```bash
+# sudo apt install -y unattended-upgrades && sudo dpkg-reconfigure -plow unattended-upgrades   # answer Yes
+# cat /etc/apt/apt.conf.d/20auto-upgrades                  # expect both lines "1"
 ```
 
 ### 1.2 Users
-- `deploy`: the only login, with an SSH key only. It pulls the code and runs `docker compose`.
+- `deploy`: our project's login, with our SSH key. It pulls the code and runs `docker compose`. (Other people's logins
+  on the shared server are not touched.)
 - `ellementry-sync`: a system user with no login. It runs the daily job and `dw.py`, and owns the data folders.
 - The app runs in Docker as the image's own non-root `ellementry` user. It needs no host user.
 
@@ -65,7 +114,8 @@ cat /etc/apt/apt.conf.d/20auto-upgrades                  # expect both lines "1"
 # deploy: no password login. sudo still asks for a password: set one, kept by the owner.
 sudo adduser --disabled-password --gecos "" deploy
 sudo usermod -aG sudo deploy
-sudo passwd deploy                # for sudo only; SSH will not accept passwords (1.3)
+sudo passwd deploy                # for sudo only. Password login over SSH stays on server-wide (1.3 deferred), so
+                                  # this password must be long and random; see the note under 1.3
 sudo install -d -m 0700 -o deploy -g deploy /home/deploy/.ssh
 echo '<deploy-ssh-public-key>' | sudo tee /home/deploy/.ssh/authorized_keys >/dev/null   # public key only
 sudo chown deploy:deploy /home/deploy/.ssh/authorized_keys && sudo chmod 0600 /home/deploy/.ssh/authorized_keys
@@ -74,10 +124,22 @@ sudo chown deploy:deploy /home/deploy/.ssh/authorized_keys && sudo chmod 0600 /h
 sudo adduser --system --group --home /var/lib/ellementry-sync --shell /usr/sbin/nologin ellementry-sync
 sudo chmod 0700 /var/lib/ellementry-sync
 ```
-Create the key on the owner's own machine (`ssh-keygen -t ed25519`). Only the `.pub` line goes to the server.
+Create our key on the laptop (owner, 3 Dec 2026): `ssh-keygen -t ed25519 -f $HOME\.ssh\ellementry_server`. Only the
+`.pub` line goes to the server. Then, from the laptop: `ssh -i $HOME\.ssh\ellementry_server deploy@<server-ip>` must
+log in with the key. The laptop's pull scripts (10.2, 10.5) call plain `ssh`/`scp`, so they need the key named in
+`$HOME\.ssh\config` (`Host <server-ip>` / `User deploy` / `IdentityFile ~/.ssh/ellementry_server` /
+`IdentitiesOnly yes`).
 
-### 1.3 SSH hardening
-Keep the current session open until a new login with the key works.
+### 1.3 SSH hardening: DEFERRED (owner, 3 Dec 2026)
+**Do NOT do this at setup.** The server is shared: password login and root login stay as they are until the other
+projects agree. Until then our own login uses the key, and nothing in `/etc/ssh` is changed.
+
+Open point for the owner (not decided): while password login is on server-wide, `deploy` (in the sudo group) can also
+be logged into with its password. Limiting only `deploy` to key login would need a `Match User deploy` block
+(`PasswordAuthentication no`) in `/etc/ssh/sshd_config.d/` and an ssh reload: it touches the shared sshd, so only with
+the owner's yes.
+
+The full hardening, for when it is agreed. Keep the current session open until a new login with the key works.
 ```bash
 sudo tee /etc/ssh/sshd_config.d/10-ellementry.conf >/dev/null <<'EOF'
 PermitRootLogin no
@@ -95,7 +157,12 @@ Some providers ship their own drop-in that sets `PasswordAuthentication yes`, fo
 `/etc/ssh/sshd_config.d/50-cloud-init.conf`. The first value read wins and files are read in name order, so `10-` comes
 first. Check it with `sudo sshd -T | grep -Ei 'passwordauth|permitroot'`.
 
-### 1.4 Firewall and fail2ban
+### 1.4 Firewall and fail2ban: DEFERRED (owner, 3 Dec 2026)
+**Do NOT do this at setup.** Server-wide; only once the other projects agree. Until then our ports are closed inside
+our project only: every compose port is bound to `127.0.0.1` (6.1), PostgreSQL and Vault listen on localhost (2.2,
+5.1). Check after setup with `sudo ss -tulpn`: none of our ports may show `0.0.0.0` or `[::]`.
+
+For when it is agreed (the other projects' ports must be added first):
 ```bash
 sudo ufw default deny incoming
 sudo ufw default allow outgoing
@@ -119,6 +186,9 @@ sudo systemctl enable --now fail2ban && sudo fail2ban-client status sshd
 - If the provider has its own network firewall, allow only 22, 80 and 443 there too.
 
 ### 1.5 Docker Engine (Docker's apt repository)
+**SHARED: decide after step 0.** If Docker is already installed, skip the install, do not replace
+`/etc/docker/daemon.json` and do not restart Docker (it restarts the other projects' containers); set log rotation on
+our own services in `docker-compose.override.yml` instead (`logging:` per service, 6.1). Only `usermod` below applies.
 ```bash
 sudo install -m 0755 -d /etc/apt/keyrings
 sudo curl -fsSL https://download.docker.com/linux/ubuntu/gpg -o /etc/apt/keyrings/docker.asc
@@ -151,6 +221,9 @@ git clone <expand-data-sync-remote> expand-data-sync                     # its o
 ## 2. PostgreSQL 18 (the warehouse)
 
 ### 2.1 Install from the PGDG apt repository
+**SHARED: decide after step 0.** If another project already runs PostgreSQL (`pg_lsclusters` in step 0), do not change
+its cluster, its settings or its restarts: use a cluster of our own on a free port (`pg_createcluster 18 ellementry
+--port <free port>`), and read `main`/5432 below as that cluster (TO DECIDE with the owner).
 ```bash
 sudo apt install -y postgresql-common
 sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y
@@ -678,7 +751,9 @@ docker compose config --quiet && echo "compose config OK"
 - **Option B,** if A fails:
   - `listen_addresses = 'localhost,172.17.0.1'` (docker0; check with `ip -4 addr show docker0`);
   - the commented pg_hba line in 2.3;
-  - `sudo ufw allow in on br-ellementry to 172.17.0.1 port 5432 proto tcp`;
+  - `sudo ufw allow in on br-ellementry to 172.17.0.1 port 5432 proto tcp`: only once the firewall exists (1.4,
+    DEFERRED); while ufw is off, nothing to add. 172.17.0.1 is not a public address, so 5432 stays closed outside;
+    check with `sudo ss -tlnp | grep 5432`;
   - a drop-in so PostgreSQL starts after Docker (docker0 must exist):
     `sudo systemctl edit postgresql@18-main` → `[Unit]` `After=docker.service`.
 
@@ -779,7 +854,12 @@ Then open every dashboard in the browser through `https://<domain>`.
 ---
 
 ## 7. HTTPS reverse proxy
-Point the DNS record `<domain>` (A, and AAAA if used) at `<server-ip>` first. Ports 80 and 443 must be open (1.4).
+Point the DNS record `<domain>` (A, and AAAA if used) at `<server-ip>` first. Ports 80 and 443 must be reachable
+(there is no server firewall yet: 1.4 is deferred).
+
+**SHARED: decide after step 0.** If a web server of another project already holds 80/443, do not install Caddy or
+nginx next to it: add our `<domain>` as one more site in that web server, proxying to `127.0.0.1:8000` (TO DECIDE with
+the owner and that project). Never `rm` its default site.
 
 ### 7.1 Caddy (recommended: automatic Let's Encrypt certificates and renewal)
 ```bash
