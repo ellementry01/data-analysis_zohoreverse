@@ -2,8 +2,9 @@
 Off-server copy of the server's encrypted backups (deploy/SERVER_SETUP.md step 10.2; pre-cloud checklist Phase 6).
 The laptop (or another machine) PULLS, so the server holds no credentials for the copy.
 
-  powershell -ExecutionPolicy Bypass -File deploy\windows\pull_backups.ps1 -Source deploy@<server>:/srv/outbox/backups -Dest D:\ellementry_offsite
-  options: -Prune (also remove old copies here, same rule as the server: newest -Keep plus one per month for -Months)
+  powershell -ExecutionPolicy Bypass -File deploy\windows\pull_backups.ps1 -Source deploy@<server>:/srv/outbox/backups
+  options: -Dest <folder> (default %USERPROFILE%\ellementry_backups, owner 3 Dec 2026: the laptop keeps the copies)
+           -Prune (also remove old copies here, same rule as the server: newest -Keep plus one per month for -Months)
 
 - Copies only *.age files that are not here yet, then checks each one's sha256 against the server's.
 - The files stay encrypted; the age private key is needed only to restore (age -d -i <key> -o x.dump x.dump.age).
@@ -13,7 +14,7 @@ Exit code 0 = all good, 1 = a problem (also written to <Dest>\pull_backups.log).
 #>
 param(
     [Parameter(Mandatory = $true)][string]$Source,
-    [Parameter(Mandatory = $true)][string]$Dest,
+    [string]$Dest = (Join-Path $env:USERPROFILE "ellementry_backups"),
     [switch]$Prune,
     [int]$Keep = 3,
     [int]$Months = 12
@@ -40,7 +41,7 @@ Write-Note "start: from $(if ($remote) { 'the server' } else { 'a local folder' 
 $list = @{}
 if ($remote) {
     $target = $Matches.target; $rpath = $Matches.path.TrimEnd('/')
-    $out = & ssh -o BatchMode=yes $target "cd '$rpath' && for f in *.age; do [ -f `"`$f`" ] && sha256sum `"`$f`"; done"
+    $out = & ssh -o BatchMode=yes $target "cd '$rpath' && for f in *.age; do [ -f `"`$f`" ] || continue; sha256sum `"`$f`" || exit 1; done"
     if ($LASTEXITCODE -ne 0) { Write-Note "PROBLEM: could not list $rpath on the server (ssh exit $LASTEXITCODE)"; exit 1 }
     foreach ($l in $out) { if ($l -match '^(?<h>[0-9a-f]{64})\s+\*?(?<n>\S+\.age)$') { $list[$Matches.n] = $Matches.h } }
 } else {

@@ -1,7 +1,8 @@
-# Ellementry Data Warehouse — v2.23
+# Ellementry Data Warehouse — v2.32
 
 Target: PostgreSQL 16+ (local; runs on the PostgreSQL 18 service on this PC), portable to a cloud warehouse later.
-Status: v2.4 = v2.3 plus the supply / fulfilment / stock dashboard fixes (below). v2.3 = v2.2 (business-first model,
+Status (3 Dec 2026): schema 2.32 is live (`meta.schema_version`); each version since 2.4 is described below and in the
+header of its migration file. History: v2.4 = v2.3 plus the supply / fulfilment / stock dashboard fixes (below). v2.3 = v2.2 (business-first model,
 loaders, full transform) plus purchase-order document type, shipments from
 the WMS dispatch export, platform sell-out from the monthly Blinkit / Instamart workbooks, and mart views for executive
 dashboards. Loaded and reconciled on the full 1.5-year exports (Apr 2025 - Sep 2026). It feeds Ellementry Analytics
@@ -22,6 +23,12 @@ python -m loader.normalise_amazon_seller_returns <folder of .tsv reports> ../exp
 python -m loader.normalise_doc_stock_movement <DocumentWiseStockMovement.xls> ../exports/state/ERP_DOC_STOCK_MOVEMENT__<from>_<to>.csv --log ../exports/state/NORMALISE_LOG.tsv
 DW_DATABASE=dw_test python dw.py pytest -q            # tests, never against ellementry_dw
 ```
+
+Every `dw.py` command (its docstring): `loader ...`, `transform run [database]`, `seeds [database]`,
+`agents run [all|stock|operations]`, `build <new_database>` (the files of `build_db.sh`, same order, no bash needed),
+`psql [-c "SQL"] [-f file.sql]`, `backup [file]`, `pytest`. `backup` writes `<file>.partial` first and gives it the real
+name only when `pg_restore --list` reads it. The PostgreSQL tools come from `PG_BIN` if set, else
+`C:\Program Files\PostgreSQL\18\bin`, else the folder that holds `psql` on PATH (Linux: no setting needed).
 
 Exports live in `../exports` (outside git: they hold customer data), one canonical copy per source and period,
 listed in `MANIFEST.tsv` with sha256, rows, period and as-of date. A new export: copy it there, add its manifest line,
@@ -111,6 +118,50 @@ SKU. New views for the dashboards built on 2 Nov: `mart.v_slow_stock` (days sinc
 gains `stock_value_cost`, `category_label`, `cover_band`. The Shopify returns export was not loaded: every reason in it
 is "other-reason".
 
+2.32 (`sql/390_stock_by_date.sql`, 3 Dec 2026, owner): new view **`mart.v_stock_by_date`** (in `transform/sql/70_marts.sql`;
+the migration only records the version): stock on every recorded stock day (month-ends since 31 Mar 2025, daily snapshots
+since 25 Nov 2026) by stock group (Warehouse, Own stores, Amazon FBA, Franchise stores, Shoppers Stop, Blinkit, Instamart),
+with `is_latest` (each source's newest day) and `basis`. Blinkit and Instamart come from the platforms' own reports, shown
+as their own groups and never added to our stock value. The Stock dashboard reads it (stock date and stock group filters).
+
+2.31 (`sql/995_roles.sql`, 2 Dec 2026): roles, grants and owners in code; see "Roles and owners" below.
+
+2.30 (`sql/380_franchise_stock_of_record.sql` + seeds, 2 Dec 2026, owner, D-080): **franchise stock is the store's own count**
+in the franchise stores' Expand (`FRANCHISE_INVENTORY_SNAPSHOT`), not the balance rebuilt from our movements (no opening
+stock). System of record `FRANCHISE_ERP` on every `CONSIGN_FR_*` location: `v_stock_position_latest` takes them from the
+newest franchise snapshot; `v_stock_position_daily` leaves them out. The ledger and `v_franchise_stock_check` stay, to show
+the difference. FR006 SCW and FR011 RK Puram are closed RLS franchise stores, each with its own location. Since 2.30
+`v_stock_position_latest` and `v_stock_position_daily` carry `stock_category` (function `mart.stock_category`).
+
+2.29 (`sql/370_franchise_erp.sql`, 1 Dec 2026): the **franchise stores' own Expand** (server10), downloaded daily with its own
+sign-in: `FRANCHISE_RETAIL_SALES` (franchise sell-out, D-006), `FRANCHISE_RETAIL_RETURN`, `FRANCHISE_INVENTORY_SNAPSHOT`.
+Stores are mapped to the franchise partners' consignment locations by the store status sheet's addresses. Sell-out net of
+customer returns goes to `core.fact_partner_sellout`; the stores' count is shown beside the rebuilt balance in
+`mart.v_franchise_stock_check`.
+
+2.28 (`sql/360_grn_goods_receipt.sql` + seeds, 1 Dec 2026, owner, D-089): **every GRN is a goods receipt**, also when its PO's
+Document Remark says 'Return' (86 GRNs, 6,041 units were RETURN_INWARD before); returns stay the ERP credit notes. Seeds:
+customers in the owner's B2B client sheet are `B2B_CUSTOMER` with the sheet's category as `partner_group`. No table changes.
+
+2.27 (`sql/350_sub_brand_stock.sql`, 1 Dec 2026, owner, D-073): **DFAL** ('08 Essential - DFAL') is an Ellementry sub-brand
+sold only on Amazon. New location type `SUB_BRAND` (sellable): kept out of `v_stock_position_latest` / `_daily` (so out of
+the stock tiles, days of cover and slow stock) and shown on its own in `mart.v_sub_brand_stock_latest`.
+
+2.26 (`sql/340_amazon_api.sql`, 1 Dec 2026): **Amazon Selling Partner API** (daily export, `sync/amazon.py`; converted by
+`loader.normalise_amazon_api`): returns into the existing `AMAZON_CUSTOMER_RETURNS` / `AMAZON_SELLER_RETURNS`; new sources
+`AMAZON_FBA_INVENTORY` and `AMAZON_FBA_LEDGER`. Amazon's count of the FBA stock is shown next to the ERP's
+(`mart.v_amazon_fba_inventory_latest`, `mart.v_amazon_fba_stock_check`) and never added to our stock.
+
+2.25 (`sql/330_product_range.sql`, 1 Dec 2026, owner): the owner's **product range master** (`PRODUCT_RANGE`, normalised by
+`loader.normalise_product_range`): a trading product is CONTINUED when the newest master marks it Keep, else DISCONTINUED.
+The September master (`PRODUCT_MASTER`) decides only while no range is loaded. A Keep SKU never sold, stocked or ordered is
+added to `dim_product`.
+
+2.24 (`sql/320_qc_portals.sql` + seeds, 30 Nov 2026): **Blinkit and Instamart portal downloads** in the daily export,
+converted by `loader.normalise_qc_portals` into the existing `BLINKIT_SALES`, `BLINKIT_INVENTORY`, `INSTAMART_SALES` and
+`INSTAMART_INVENTORY` layouts. Seeds: 14 Blinkit feeder warehouses and 3 Instamart facilities; Punjab added (Blinkit
+Rajpura). Platform stock is not ours: it stays out of `v_stock_position_latest` and is shown in `mart.v_platform_stock_latest`.
+
 2.23 (`sql/310_promotion_and_b2b_partners.sql` + seeds, 27 Nov 2026): **sales promotion** (owner): trading items billed at
 Rs 0-3 a unit (`promotion_max_unit_rate`) are flagged `core.fact_sales_line.is_promotion`; the stock leaves as movement
 PROMOTION (type 19) but the units are left out of `v_net_sales_daily.units_sold` (new column `promotion_units`) and so out
@@ -134,6 +185,14 @@ layouts (contracts built with `python -m loader.build_contracts <samples> --only
   Remark: type from earlier exports of the PO, else the supplier's POs, else PURCHASE; column `document_type_basis`);
 - raw only: `ERP_PURCHASE_GRN`, `ERP_ISSUE_TO_CHANNEL` (equals the old transfer OUT file exactly), `ERP_RECEIPT_FROM_CHANNEL`
   (one row per scan), `ERP_PRODUCT_MASTER_LIST` (one row per SKU and price version).
+
+2.19 (`sql/270_reorder.sql`, 18 Nov 2026): **reorder check**, replacing the 2.18 60-day rule. The owner's rules are worked
+out in the app; the warehouse supplies `mart.v_reorder_sales_monthly`, `mart.v_reorder_inputs` and
+`mart.v_reorder_data_quality` (Bagru only; retail sales net of returns, every channel except `reorder.excluded_channels`).
+
+2.18 (`sql/260_stock_availability.sql`, 14 Nov 2026): the team's reorder sheet (`SKU_PLANNING_MASTER`, normalised by
+`loader.normalise_planning_master`: factory, MOQ, MLT, grade...) in `core.dim_product_planning`. Its 60-day settings were
+removed in 2.19; the sheet loader and `dim_product_planning` stay.
 
 2.14 (`sql/220_grn_register.sql`): the **ERP goods-receipt register** (MRN Register, downloaded from the ERP on 2 Nov
 2026) as a source, `ERP_GRN_REGISTER`. The report prints a GRN header row plus item rows and repeats item rows once per
@@ -209,7 +268,22 @@ sql/220_grn_register.sql      schema 2.14: ERP goods-receipt register (receipts 
 sql/230_store_status.sql      schema 2.15: store status sheet; 'SIS' operator for partner stock locations
 sql/240_agents.sql            schema 2.16: agent runner (alert rules, events, thresholds)
 sql/250_review_sources.sql    schema 2.17: Amazon seller-fulfilled returns; ERP document-wise stock movement summary
-sql/990_column_definitions.sql GENERATED, always last: a definition on every core / insight column
+sql/260_stock_availability.sql schema 2.18: team reorder sheet (MOQ, MLT, factory), core.dim_product_planning
+sql/270_reorder.sql           schema 2.19: reorder check views (replaces the 2.18 60-day rule)
+sql/280_expand_daily_sources.sql schema 2.20: daily Expand export sources; period end follows the data
+sql/290_zepto_blinkit.sql     schema 2.21: Kiranakart = Zepto (inactive); Blink Commerce = Blinkit (sale-or-return)
+sql/300_reorder_blinkit.sql   schema 2.22: Blinkit counts in the reorder sales like Instamart; Zepto stays out
+sql/310_promotion_and_b2b_partners.sql schema 2.23: sales promotion lines (Rs 0-3); B2B party master partners
+sql/320_qc_portals.sql        schema 2.24: Blinkit / Instamart portal downloads; Punjab (Blinkit Rajpura)
+sql/330_product_range.sql     schema 2.25: owner's product range master (Keep = CONTINUED)
+sql/340_amazon_api.sql        schema 2.26: Amazon Selling Partner API: FBA inventory and ledger; returns
+sql/350_sub_brand_stock.sql   schema 2.27: location type SUB_BRAND (DFAL), kept apart from Ellementry stock
+sql/360_grn_goods_receipt.sql schema 2.28: every GRN is a goods receipt; B2B client sheet categories
+sql/370_franchise_erp.sql     schema 2.29: franchise stores' Expand: sell-out, customer returns, store stock
+sql/380_franchise_stock_of_record.sql schema 2.30: franchise stock from the franchise stores' own ERP; FR006, FR011
+sql/390_stock_by_date.sql     schema 2.32: version record for mart.v_stock_by_date (the view is in transform/sql/70_marts.sql)
+sql/990_column_definitions.sql GENERATED, last but one: a definition on every core / insight column
+sql/995_roles.sql             schema 2.31, last: roles, grants, REVOKEs from PUBLIC, every object owned by dw_owner (superuser)
 transform/                    the build: python -m transform run <db>; transform/sql/*.sql run in order
 tests/test_transform.py       8 transform tests (rerun stability, quality gate rollback, safety switch, ledger rules)
 seeds/ref_code_mapping.csv    fixed translations: PO statuses, product types, charge codes, placeholders
@@ -237,6 +311,7 @@ psql -d ellementry_dw -v ON_ERROR_STOP=1 -f tests/test_schema.sql    # expect: 7
 python3 seeds/coverage_check.py                                        # expect: MISSING = 0
 ```
 
+Without bash (Windows): `python dw.py build <new_database>` runs the files named in `build_db.sh`, in the same order.
 `build_db.sh` runs each file in a single transaction, so a failure never leaves half a file applied.
 It is meant for a fresh database. Once real data is loaded, schema changes must go through
 numbered migration files (e.g. `060_add_x.sql`), never by editing an applied file.
@@ -312,7 +387,11 @@ tables it re-creates and any new view are `dw_owner`'s. Otherwise it builds as t
 
 ## On the Linux server
 - Run the daily job and `dw.py` as a dedicated system user (e.g. `ellementry`), never as root, and connect to
-  PostgreSQL as `dw_owner` (peer authentication: no password file needed).
+  PostgreSQL as `dw_owner` (peer authentication: no password file needed). A URL without a host
+  (`ADMIN_DATABASE_URL=postgresql://dw_owner@/ellementry_dw`) makes `dw.py` use the local socket (`/run/postgresql`).
+  `PG_BIN` is not needed: `dw.py` finds `psql` on PATH.
+- The daily job on Linux is `python -m sync.daily` in `../expand-data-sync`, started by the systemd service and timer in
+  `../expand-data-sync/deploy/linux/` (07:07 IST); the Windows task and `run_daily.ps1` are unchanged.
 - Set `umask 077` for that user (in the systemd unit: `UMask=0077`), so exports, logs and backups are readable by it
   only. On Linux `dw.py backup` already makes a new backup folder 0700 and the dump 0600, and `loader.inbox_sync`
   does the same for what it files under `exports/` (`_originals`, `_collected`, the filed copies, a new `MANIFEST.tsv`).

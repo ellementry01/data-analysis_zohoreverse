@@ -403,3 +403,30 @@ def test_explain_prompt_forbids_commenting_on_assumptions(fake_claude):
     sent = fm.calls[0]
     assert "never contradict them" in sent["system"][0]["text"]
     assert "₹1.23 Cr" in sent["messages"][0]["content"] and "12345678" not in sent["messages"][0]["content"]
+
+
+# ----------------------------------------------------------------------------------------------- stock day (as_of)
+def _as_of_screen(value):
+    return actx.Screen(filters=[{"id": "day", "type": "as_of", "label": "Stock date", "field": "stock.stock_date", "value": value}])
+
+
+def test_as_of_picked_day_applies_to_a_question():
+    from app.services.spec import Measure, QuerySpec
+    spec, notes, added = actx.inherit_filters(QuerySpec(measures=[Measure(metric="units")]), _as_of_screen("2026-11-30"))
+    assert [(f.field, f.op, f.value) for f in spec.filters] == [("stock.stock_date", "in", ["2026-11-30"])]
+    assert added == ["stock.stock_date"] and "2026-11-30" in notes[0]
+
+
+def test_as_of_unset_means_each_sources_newest_day():
+    from app.services.spec import Measure, QuerySpec
+    spec, _, added = actx.inherit_filters(QuerySpec(measures=[Measure(metric="units")]), _as_of_screen(None))
+    assert [(f.field, f.value) for f in spec.filters] == [("stock.is_latest", [True])] and added == ["stock.is_latest"]
+
+
+def test_as_of_leaves_trends_and_own_days_alone():
+    from app.services.spec import Dimension, Filter, Measure, QuerySpec
+    trend = QuerySpec(measures=[Measure(metric="units")], dimensions=[Dimension(field="stock.stock_date", grain="month")])
+    assert actx.inherit_filters(trend, _as_of_screen("2026-11-30"))[0].filters == []
+    own = QuerySpec(measures=[Measure(metric="units")], filters=[Filter(field="stock.stock_date", op="=", value="2026-10-31")])
+    spec = actx.inherit_filters(own, _as_of_screen("2026-11-30"))[0]
+    assert [(f.field, f.value) for f in spec.filters] == [("stock.stock_date", "2026-10-31")]

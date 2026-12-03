@@ -65,13 +65,16 @@ def test_ownership_goes_to_dw_owner():
 
 
 def test_schema_version_row_is_the_next_one():
+    # 995 took 2.31, the version after the newest migration of its day (2.30). Later migrations take the next numbers
+    # (390 is 2.32, 3 Dec 2026), so: 995 records 2.31, no other migration uses it, and the newest before it is 2.30.
     versions = []
     for f in (HERE / "sql").glob("*.sql"):
         if f.name not in ("995_roles.sql",):
             versions += [tuple(map(int, v.split("."))) for v in
                          re.findall(r"VALUES\s*\('(\d+\.\d+)',\s*'\d{3}_", f.read_text(encoding="utf-8"))]
-    major, minor = max(versions)
-    assert re.search(rf"VALUES \('{major}\.{minor + 1}', '995_roles\.sql', '[^']+'\) ON CONFLICT \(migration_file\) DO NOTHING",
+    assert (2, 31) not in versions
+    assert max(v for v in versions if v < (2, 31)) == (2, 30)
+    assert re.search(r"VALUES \('2\.31', '995_roles\.sql', '[^']+'\) ON CONFLICT \(migration_file\) DO NOTHING",
                      re.sub(r"\s+", " ", SQL))
 
 

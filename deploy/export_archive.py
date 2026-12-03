@@ -156,7 +156,7 @@ def archive(inbox: Path, dest: Path, mode: int | None = None, dry_run: bool = Fa
     index = read_index(dest)
     known = {r["sha256"] for r in index}
     added = skipped = 0
-    rows = []
+    fh = None
     for it in scan(inbox):
         digest = sha256(it.path)
         if digest in known:
@@ -170,17 +170,21 @@ def archive(inbox: Path, dest: Path, mode: int | None = None, dry_run: bool = Fa
                 place(it.sidecar, t.with_name(t.name + ".meta.json"), mode)
             if sha256(t) != digest:
                 raise SystemExit(f"PROBLEM: {rel} differs from its original after copying")
+            # 3 Dec 2026 review: the row is written right after its file, so a failure later in the run never leaves
+            # placed copies without rows (the next run would copy them again under a __<sha8> name)
+            if fh is None:
+                dest.mkdir(parents=True, exist_ok=True)
+                f = dest / INDEX
+                fh = open(f, "a", encoding="utf-8", newline="\n")
+                if not f.exists() or f.stat().st_size == 0:
+                    fh.write(INDEX_HEADER)
+            fh.write(f"{rel}\t{digest}\t{it.path.stat().st_size}\t{it.day.isoformat()}\t{it.source}\t{it.kind}\t{it.origin}\n")
+            fh.flush()
         known.add(digest)
-        rows.append(f"{rel}\t{digest}\t{it.path.stat().st_size}\t{it.day.isoformat()}\t{it.source}\t{it.kind}\t{it.origin}\n")
         added += 1
         out(f"{'would add' if dry_run else 'added'} {rel}")
-    if rows and not dry_run:
-        dest.mkdir(parents=True, exist_ok=True)
-        f = dest / INDEX
-        with open(f, "a", encoding="utf-8", newline="\n") as fh:
-            if not index and (not f.exists() or f.stat().st_size == 0):
-                fh.write(INDEX_HEADER)
-            fh.writelines(rows)
+    if fh is not None:
+        fh.close()
     if mode is not None and not dry_run and dest.is_dir():
         share(dest, mode)
     out(f"{added} {'to add' if dry_run else 'added'}, {skipped} already in the archive")
@@ -224,13 +228,22 @@ def prune(exports: Path, outbox: Path, days: int, today: dt.date, apply: bool = 
                 d.rmdir()
             except OSError:
                 pass                                  # not empty
-    # filed copies: MANIFEST.tsv rows whose file was modified before safe_before; the newest file per source stays
+    # Filed copies (MANIFEST.tsv rows) and their copy as received under _originals/ (3 Dec 2026 review):
+    #  - a file whose sha256 is a download in the index: only once the laptop confirmed it, and older than the cutoff;
+    #  - any other file (converted from a download, e.g. the portal reports): only if made after archiving began and
+    #    before the oldest download the laptop has not confirmed (safe_before);
+    #  - with no index at all, nothing filed is removed; the newest file per source always stays.
     man = exports / "MANIFEST.tsv"
-    if man.is_file():
+    downloads = {r["sha256"] for r in index}
+    first = min((dt.date.fromisoformat(r["downloaded"]) for r in index), default=None)
+    if man.is_file() and first is None:
+        out("no download index in the outbox yet: no filed file is removed")
+    elif man.is_file():
         lines = man.read_text(encoding="utf-8").splitlines(keepends=True)
         head, body = lines[:1], lines[1:]
         cols = head[0].rstrip("\n").split("\t") if head else []
-        si, fi = cols.index("source"), cols.index("file")
+        si, fi, hi = cols.index("source"), cols.index("file"), cols.index("sha256")
+        oi = cols.index("original") if "original" in cols else None
         newest: dict[str, tuple[float, int]] = {}
         stamp: dict[int, float | None] = {}
         for i, ln in enumerate(body):
@@ -240,18 +253,35 @@ def prune(exports: Path, outbox: Path, days: int, today: dt.date, apply: bool = 
             if stamp[i] is not None and (parts[si] not in newest or stamp[i] >= newest[parts[si]][0]):
                 newest[parts[si]] = (stamp[i], i)
         keep_rows = {i for _, i in newest.values()}
-        limit = dt.datetime.combine(safe_before, dt.time(), IST).timestamp()
+        ts = lambda day: dt.datetime.combine(day, dt.time(), IST).timestamp()   # noqa: E731
         kept, pruned = [], []
         for i, ln in enumerate(body):
             parts = ln.rstrip("\n").split("\t")
-            if i not in keep_rows and stamp[i] is not None and stamp[i] < limit:
+            sha = parts[hi] if hi < len(parts) else ""
+            if sha in downloads:
+                ok = sha in got and stamp[i] is not None and stamp[i] < ts(cutoff)
+            else:
+                ok = stamp[i] is not None and ts(first) <= stamp[i] < ts(safe_before)
+            if i not in keep_rows and ok:
                 pruned.append(ln)
-                gone += 1
-                out(f"{'removed' if apply else 'remove '} {parts[fi]} (and its MANIFEST.tsv row)")
-                if apply:
-                    (exports / parts[fi]).unlink()
+                orig = parts[oi] if oi is not None and oi < len(parts) else ""
+                extra = [exports / orig] if orig.startswith("_originals/") and orig != parts[fi] else []
+                for p in [exports / parts[fi], *extra]:
+                    if p.is_file():
+                        gone += 1
+                        out(f"{'removed' if apply else 'remove '} {p.relative_to(exports).as_posix()}"
+                            + (" (and its MANIFEST.tsv row)" if p == exports / parts[fi] else ""))
+                        if apply:
+                            p.unlink()
             else:
                 kept.append(ln)
+        if apply and (exports / "_originals").is_dir():   # day folders the removals left empty
+            for d in (exports / "_originals").iterdir():
+                if d.is_dir():
+                    try:
+                        d.rmdir()
+                    except OSError:
+                        pass
         if pruned and apply:
             pf = exports / "MANIFEST_PRUNED.tsv"
             with open(pf, "a", encoding="utf-8", newline="") as fh:

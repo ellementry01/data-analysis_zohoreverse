@@ -162,18 +162,25 @@ def main(argv: list[str]) -> int:
         env.update(DW_TEST_DATABASE=db, DW_TRANSFORM_DB=db)
     if cmd == "backup":
         out = args[0]
+        # 3 Dec 2026 review: pg_dump writes <out>.partial; only a dump that pg_restore can list gets the real name, so a
+        # failed or cut-off dump is never encrypted, sent off the server or counted by backup retention.
+        part = out + ".partial"
         private = os.name == "posix"         # security review S5: a dump holds customer data; Windows is left as it is
         old_umask = os.umask(0o077) if private else None   # so a new backup folder is 0700 and pg_dump's file 0600
         try:
             Path(out).parent.mkdir(parents=True, exist_ok=True)
-            r = subprocess.run([str(PG_BIN / "pg_dump"), "--format=custom", "--file", out, db], env=env)
+            r = subprocess.run([str(PG_BIN / "pg_dump"), "--format=custom", "--file", part, db], env=env)
         finally:
             if private:
                 os.umask(old_umask)
-        if private and Path(out).exists():
-            os.chmod(out, 0o600)             # also when pg_dump overwrote an existing file, which keeps its old mode
+        if private and Path(part).exists():
+            os.chmod(part, 0o600)            # also when pg_dump overwrote an existing file, which keeps its old mode
         if r.returncode == 0:
-            r = subprocess.run([str(PG_BIN / "pg_restore"), "--list", out], env=env, stdout=subprocess.DEVNULL)
+            r = subprocess.run([str(PG_BIN / "pg_restore"), "--list", part], env=env, stdout=subprocess.DEVNULL)
+        if r.returncode == 0:
+            os.replace(part, out)
+        else:
+            Path(part).unlink(missing_ok=True)
         print(f"backup {'OK' if r.returncode == 0 else 'FAILED'}: {out}")
         return r.returncode
     return subprocess.run(args, cwd=HERE, env=env).returncode

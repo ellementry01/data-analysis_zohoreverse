@@ -24,7 +24,6 @@ Nothing here has been run yet. Lines marked **TO TEST** are untested assumptions
 - `<admin-email>`;
 - `<offsite-target>`: where backups are copied;
 - `<age-recipient>`: the public key backups are encrypted to;
-- `<daily>`: the unit name chosen in `expand-data-sync/deploy/linux/`.
 
 Never put a real password, key or token in this file, in git or in chat.
 
@@ -34,8 +33,9 @@ Never put a real password, key or token in this file, in git or in chat.
 |---|---|---|
 | `/opt/ellementry/repo` | `deploy`, 0755 | Clone of the main repo. `expand-data-sync/` is cloned inside it, as on the laptop. |
 | `/srv/ellementry/{exports,backups,logs}` | `ellementry-sync`, 0700 | Customer data, dumps, logs. The repo's `exports` and `backups` are symlinks to these. |
-| `/etc/ellementry/sync.env` | `root:ellementry-sync`, 0640 | The daily job's secrets. |
-| `/opt/ellementry/repo/analytics/.env` | `deploy`, 0600 | The app's secrets, for Docker Compose. |
+| `/etc/ellementry/sync.env` | link to `/run/ellementry/sync.env` (`root:ellementry-sync`, 0640) | The daily job's settings and secrets, rendered by Vault Agent (step 5). |
+| `/opt/ellementry/repo/analytics/.env` | link to `/run/ellementry/app.env` (`deploy`, 0600) | The app's settings and secrets for Docker Compose, rendered by Vault Agent. |
+| `/opt/vault/data`, `/etc/vault-agent` | `vault` 0700 / `root` 0700 | Vault's encrypted store; the Agent's sign-in and templates. |
 | Docker volumes `ellementry_pgdata`, `ellementry_uploads` | Docker | The app's database and uploads. |
 
 ---
@@ -223,7 +223,7 @@ CREATE ROLE ellementry_metrics LOGIN;   -- the app's read-only login (mart only)
 CREATE ROLE ellementry_app NOLOGIN;     -- the old portal's app schema
 SQL
 # Set the passwords interactively (typed twice, hidden). New passwords on the server, not the laptop's.
-sudo -u postgres psql -c '\password ellementry_metrics'   # also goes into analytics/.env (step 5.2)
+sudo -u postgres psql -c '\password ellementry_metrics'   # also goes into Vault ellementry/app (step 5.6)
 sudo -u postgres psql -c '\password dw_owner'             # only for the interim TCP line in 2.3
 # .pgpass for ellementry-sync (interim). The owner types the line in the editor: localhost:5432:*:dw_owner:<password>
 sudo -u ellementry-sync sh -c 'umask 077; touch /var/lib/ellementry-sync/.pgpass'
@@ -284,14 +284,13 @@ sudo -u ellementry-sync -H sh -c 'set -a; . /etc/ellementry/sync.env; set +a; .v
 ## 3. Python 3.12 environments
 Ubuntu 24.04's `python3.12` matches the laptop's 3.12.10 minor version (code review A13). The requirements files are
 the pinned list.
-- `analytics/backend` is **not fully pinned** yet (see the pinning list in the review).
-- `warehouse/requirements.txt` lacks `python-dotenv`, which `dw.py` imports, so it is installed here by name until the
-  file is fixed.
+- All three requirements files pin the laptop's exact versions (3 Dec 2026), `python-dotenv` included; `pip-audit`
+  found no known vulnerabilities in them (3 Dec 2026).
 ```bash
 cd /opt/ellementry/repo
 # warehouse (dw.py, loader, transform, reconcile, agents)
 python3.12 -m venv warehouse/.venv
-warehouse/.venv/bin/pip install -r warehouse/requirements.txt python-dotenv==1.2.4
+warehouse/.venv/bin/pip install -r warehouse/requirements.txt
 # daily download
 python3.12 -m venv expand-data-sync/.venv
 expand-data-sync/.venv/bin/pip install -r expand-data-sync/requirements.txt
@@ -370,23 +369,177 @@ sudo -u ellementry-sync sh -c 'cd /srv/ellementry/exports && awk -F"\t" "NR>1 {p
 
 ---
 
-## 5. Secrets
+## 5. Secrets (Vault; owner decision, 3 Dec 2026: "Vault from the start")
 
-### 5.1 The daily job: `/etc/ellementry/sync.env` (or Vault)
-- Owner decision (checklist question 4): an env file readable by `root` and the `ellementry-sync` group only (below), or
-  Vault / systemd credentials (`LoadCredential=`).
-- The template is `expand-data-sync/deploy/linux/sync.env.example`, written by the other helper. It is the source for
-  the exact names.
+**How it fits together.** Every secret lives in Vault, on this server. Vault Agent (a small service) signs in to Vault
+and writes two env files into memory (`/run`, gone at power-off):
+
+| Rendered file (tmpfs) | Owner, mode | Read by | The old path, now a link to it |
+|---|---|---|---|
+| `/run/ellementry/sync.env` | `root:ellementry-sync`, 0640 | the daily job (`EnvironmentFile=`) | `/etc/ellementry/sync.env` |
+| `/run/ellementry/app.env` | `deploy`, 0600 | Docker Compose | `/opt/ellementry/repo/analytics/.env` |
+
+So every command in this guide that reads `/etc/ellementry/sync.env` or `analytics/.env` works unchanged, and the code
+needs no change (it reads environment variables only). Settings that are not secret (paths, switches) are written
+straight into the Agent's templates; only the secrets come from Vault.
+
+**Before you start, know the trade-off.** Vault starts **sealed** after every reboot: until the owner unseals it, the
+Agent cannot render the files, the daily job and the nightly backup (it reads `/etc/ellementry/sync.env`) fail and
+the app does not start. With one server and no cloud key
+service, unsealing by hand is the safe choice: 3 of 5 key shares, kept by the owner offline. The disk-check alert
+(10.4) also mails when Vault is sealed. Auto-unseal through a cloud key service can be added later. TO TEST: the whole
+of step 5 on the server.
+
+### 5.1 Install and start Vault (localhost only)
 ```bash
-sudo install -d -m 0750 -o root -g ellementry-sync /etc/ellementry
-sudo install -m 0640 -o root -g ellementry-sync /opt/ellementry/repo/expand-data-sync/deploy/linux/sync.env.example /etc/ellementry/sync.env
-sudoedit /etc/ellementry/sync.env        # the owner types the values; never pasted into chat
+# HashiCorp's apt repository (signed). Package: vault (server, CLI and Agent in one binary).
+wget -qO- https://apt.releases.hashicorp.com/gpg | sudo gpg --dearmor -o /usr/share/keyrings/hashicorp.gpg
+echo "deb [signed-by=/usr/share/keyrings/hashicorp.gpg] https://apt.releases.hashicorp.com $(lsb_release -cs) main" \
+  | sudo tee /etc/apt/sources.list.d/hashicorp.list
+sudo apt update && sudo apt install -y vault
 ```
+`/etc/vault.d/vault.hcl` (replace the packaged example):
+```hcl
+ui            = false
+disable_mlock = true                 # required with integrated storage
+api_addr      = "http://127.0.0.1:8200"
+cluster_addr  = "http://127.0.0.1:8201"
+storage "raft" {
+  path    = "/opt/vault/data"
+  node_id = "ellementry-1"
+}
+listener "tcp" {
+  address     = "127.0.0.1:8200"     # never on a public address; ufw stays closed for 8200
+  tls_disable = true                 # loopback only; nothing leaves the machine
+}
+```
+```bash
+sudo systemctl enable --now vault
+export VAULT_ADDR=http://127.0.0.1:8200
+vault operator init -key-shares=5 -key-threshold=3
+#   prints 5 unseal key shares and the initial root token: the OWNER copies them into the password manager / paper,
+#   never into chat, a file on the server, git or the laptop's project folder
+vault operator unseal      # three times, three different shares (each typed at the hidden prompt)
+vault login                # the initial root token, at the prompt; used only for this setup
+```
+
+### 5.2 Audit log, secrets engine, policies
+```bash
+sudo install -d -m 0700 -o vault -g vault /var/log/vault
+vault audit enable file file_path=/var/log/vault/audit.log     # every read and write is logged (values are hashed)
+vault secrets enable -path=ellementry kv-v2
+
+vault policy write ellementry-sync - <<'EOF'
+path "ellementry/data/sync" { capabilities = ["read"] }
+EOF
+vault policy write ellementry-app - <<'EOF'
+path "ellementry/data/app" { capabilities = ["read"] }
+EOF
+vault policy write ellementry-admin - <<'EOF'
+path "ellementry/data/*"     { capabilities = ["create", "read", "update", "patch"] }
+path "ellementry/metadata/*" { capabilities = ["read", "list"] }
+EOF
+```
+- The owner's everyday sign-in is a token with the `ellementry-admin` policy only (`vault token create -policy=ellementry-admin -period=720h`),
+  or userpass with a strong password. Then **revoke the root token**: `vault token revoke -self`. A new root token can
+  be made later from the unseal shares (`vault operator generate-root`) if ever needed.
+- `logrotate`: add `/var/log/vault/audit.log` (weekly, 12 kept, `copytruncate`).
+
+### 5.3 Put the secrets in (the owner types each value)
+Each value is read from the keyboard (`=-` reads stdin, so nothing lands in the shell history or in chat). Run as the
+owner, signed in with the admin token:
+```bash
+export VAULT_ADDR=http://127.0.0.1:8200
+vault kv put ellementry/sync EXPAND_PASS=-        # type, Enter, Ctrl-D
+vault kv patch ellementry/sync AMAZON_CLIENT_SECRET=-
+# ... one "patch" per secret name in 5.5 (the first one is "put", every later one "patch")
+vault kv get -format=json ellementry/sync | jq -r '.data.data | keys[]'   # check: names only, never values
+```
+The Windows `.xml` stores (`creds.xml`, `amazon.xml`, `mailcode.xml`, `franchise.xml`) are DPAPI-encrypted for the
+laptop's Windows user. They cannot be copied over: the owner re-enters each value here.
+
+### 5.4 Vault Agent: render the two env files
+```bash
+vault auth enable approle
+vault write auth/approle/role/ellementry-agent token_policies="ellementry-sync,ellementry-app" \
+      token_ttl=1h token_max_ttl=24h secret_id_ttl=0 secret_id_num_uses=0
+sudo install -d -m 0700 /etc/vault-agent
+vault read -field=role_id auth/approle/role/ellementry-agent/role-id | sudo tee /etc/vault-agent/role_id >/dev/null
+vault write -f -field=secret_id auth/approle/role/ellementry-agent/secret-id | sudo tee /etc/vault-agent/secret_id >/dev/null
+sudo chmod 0600 /etc/vault-agent/role_id /etc/vault-agent/secret_id
+```
+`/etc/vault-agent/agent.hcl`:
+```hcl
+vault { address = "http://127.0.0.1:8200" }
+auto_auth {
+  method "approle" {
+    config = {
+      role_id_file_path                   = "/etc/vault-agent/role_id"
+      secret_id_file_path                 = "/etc/vault-agent/secret_id"
+      remove_secret_id_file_after_reading = false
+    }
+  }
+}
+template {
+  source      = "/etc/vault-agent/sync.env.ctmpl"
+  destination = "/run/ellementry/sync.env"
+  perms       = "0640"
+  command     = "chgrp ellementry-sync /run/ellementry/sync.env"
+}
+template {
+  source      = "/etc/vault-agent/app.env.ctmpl"
+  destination = "/run/ellementry/app.env"
+  perms       = "0600"
+  command     = "chown deploy /run/ellementry/app.env"
+}
+```
+Templates (0600 root; edit with `sudoedit`, the Agent re-renders on change):
+- `sync.env.ctmpl` starts from `expand-data-sync/deploy/linux/sync.env.example`: the settings that are not secret
+  stay as plain lines, and each secret becomes a lookup, for example
+  ```
+  EXPORT_KEEP_DAYS=90
+  {{ with secret "ellementry/data/sync" }}EXPAND_PASS={{ .Data.data.EXPAND_PASS }}
+  AMAZON_CLIENT_SECRET={{ .Data.data.AMAZON_CLIENT_SECRET }}{{ end }}
+  ```
+- `app.env.ctmpl` in the same way from `analytics/.env.docker.example` and the names in 5.6, with the secrets read
+  from `ellementry/data/app`.
+
+`/etc/systemd/system/vault-agent.service`:
+```ini
+[Unit]
+Description=Vault Agent (renders the Ellementry env files)
+After=vault.service network-online.target
+Wants=vault.service
+[Service]
+ExecStartPre=/usr/bin/install -d -m 0750 -o root -g ellementry-sync /run/ellementry
+ExecStart=/usr/bin/vault agent -config=/etc/vault-agent/agent.hcl
+Restart=on-failure
+RestartSec=30
+[Install]
+WantedBy=multi-user.target
+```
+```bash
+sudo systemctl daemon-reload && sudo systemctl enable --now vault-agent
+sudo install -d -m 0750 -o root -g ellementry-sync /etc/ellementry
+sudo ln -sf /run/ellementry/sync.env /etc/ellementry/sync.env
+sudo -u deploy ln -sf /run/ellementry/app.env /opt/ellementry/repo/analytics/.env
+sudo ls -l /run/ellementry/          # both files present, modes 0640 and 0600, owners as in the table above
+```
+- The daily job (step 9) adds `After=vault-agent.service` and `Wants=vault-agent.service`; its
+  `EnvironmentFile=/etc/ellementry/sync.env` stays.
+- The app: start compose only after `/run/ellementry/app.env` exists (`ExecStartPre=/usr/bin/test -s
+  /run/ellementry/app.env` in a compose unit, or by hand after an unseal). Compose reads `.env` through the link for
+  both `${...}` substitution and `env_file`. TO TEST.
+- After a reboot: the owner unseals (5.1), the Agent renders within a minute, then `docker compose up -d` (if not
+  automatic) and the next 07:07 run works.
+
+### 5.5 Names the daily job reads (secrets go to `ellementry/sync`)
 Names the code reads today, for checking against the template. These are names only.
 
 **Expand:**
 - `EXPAND_URL`, `EXPAND_USER`, `EXPAND_PASS`;
-- the franchise Expand (server10) uses the same three names in its own run (see the template).
+- the franchise Expand (server10): `EXPAND_FRANCHISE_URL`, `EXPAND_FRANCHISE_USER`, `EXPAND_FRANCHISE_PASS` (secret: put
+  `EXPAND_FRANCHISE_PASS` in Vault too); `sync.daily` passes them to its own run as the three names above.
 
 **Amazon SP-API:**
 - `AMAZON_CLIENT_ID`, `AMAZON_CLIENT_SECRET`, `AMAZON_REFRESH_TOKEN`;
@@ -413,17 +566,20 @@ Names the code reads today, for checking against the template. These are names o
 - `PYTHONUNBUFFERED=1`, `PYTHONDONTWRITEBYTECODE=1`;
 - leave `EXPAND_BROWSER_CHANNEL` unset.
 
-The Windows `.xml` stores (`creds.xml`, `amazon.xml`, `mailcode.xml`, `franchise.xml`) are DPAPI-encrypted for the
-laptop's Windows user. They cannot be copied over: the owner re-enters each value on the server.
+Secret here (into `ellementry/sync`): `EXPAND_PASS` (both Expand runs), `AMAZON_CLIENT_SECRET`,
+`AMAZON_REFRESH_TOKEN`, `MAILCODE_CLIENT_SECRET`, `MAILCODE_REFRESH_TOKEN` (or `MAILCODE_PASS`). Everything else above
+is a plain setting in `sync.env.ctmpl`.
 
-### 5.2 The app: `analytics/.env` for Docker Compose
+### 5.6 Names the app reads (secrets go to `ellementry/app`)
+`POSTGRES_PASSWORD` is made on the server and put straight into Vault (before the first `docker compose up`: initdb
+uses it once):
 ```bash
-cd /opt/ellementry/repo/analytics
-umask 077
-cp .env.docker.example .env && chmod 0600 .env
-openssl rand -base64 33        # a value for POSTGRES_PASSWORD (before the first "up": initdb uses it once)
-nano .env
+openssl rand -base64 33 | vault kv put ellementry/app POSTGRES_PASSWORD=-
 ```
+Secret here (into `ellementry/app`): `POSTGRES_PASSWORD`, `ANTHROPIC_API_KEY` (or `LLM_API_KEY`),
+`READONLY_DATABASE_URL` (it holds a password), `ELLEMENTRY_SECRET_KEY`, `ELLEMENTRY_CONN_ELLEMENTRY_PASSWORD`,
+`GOOGLE_CLIENT_SECRET`. Everything else below is a plain setting in `app.env.ctmpl`.
+
 `.env.docker.example` does not list the security-fix settings yet. The full set of names comes from
 `backend/.env.example`, `docs/context/07-operations.md` and the S2/S4/S8/S9 fixes. These are names only, with the
 values to aim for.
@@ -479,7 +635,7 @@ values to aim for.
 Not in this file: `ELLEMENTRY_API_TOKEN`. It is for scripts on the host (step 8). Keep it in `deploy`'s own
 `~/.config/ellementry/api_token` (0600) and export it only when running a script.
 
-Compose passes everything in `.env` to the app (`env_file`), and the names above reach the container that way. The
+Compose passes everything in `.env` (rendered by Vault Agent, step 5.4) to the app (`env_file`), and the names above reach the container that way. The
 `environment:` block only adds defaults, plus `DATABASE_URL`, `TZ` and `WEB_CONCURRENCY`.
 
 ---
@@ -573,9 +729,10 @@ docker compose exec -T db psql -U ellementry -d ellementry_analytics -c \
 docker compose up -d                   # alembic upgrade head runs on start (advisory lock, one process migrates)
 docker compose logs -f app             # expect no "refuses to start" (check_startup): AUTH_MODE=google needs the GOOGLE_* values
 docker compose ps                      # app "healthy": the HEALTHCHECK calls /api/health (SELECT 1 on the app database)
-# the read-only login for user and AI queries (Phase 8): new password, written into .env
-umask 077 && python3 scripts/setup_readonly_role.py && rm -f .env.bak
-docker compose up -d --force-recreate app
+# the read-only login for user and AI queries (Phase 8): new password, written into Vault (step 5.6)
+export VAULT_ADDR=http://127.0.0.1:8200      # signed in with the admin token
+python3 scripts/setup_readonly_role.py --vault
+sleep 300 && docker compose up -d --force-recreate app     # after the Agent has re-rendered analytics/.env
 # the warehouse connector answers (as an admin, after step 8; or check the log for "Connector ... failed")
 ```
 
@@ -607,15 +764,14 @@ docker compose exec -T db dropdb -U ellementry ellementry_analytics_test
 - `-e AUTH_MODE=dev` undoes the image's `AUTH_MODE=google` default for the tests.
 
 ### 6.6 Widget check
-- The widget check script is `scratchpad/widget_check.py` (HANDOFF_2026-12-02). It is **not in the repo**. Add it to
-  `analytics/scripts/` before the server trial.
+- The widget check script is `analytics/scripts/widget_check.py` (in the repo since 3 Dec 2026).
 - What it checks: every widget of workspace 34; an error or 0 rows counts as a problem.
 - Expect 0 problems, and the same headline values as on the laptop (warehouse stock value at cost).
 ```bash
 cd /opt/ellementry/repo/analytics
 export ELLEMENTRY_API_TOKEN="$(cat ~/.config/ellementry/api_token)"     # after step 8; google mode needs it
 python3 scripts/configure_warehouse_workspace.py --base http://127.0.0.1:8000 --workspace 34   # re-sync datasets
-python3 scripts/widget_check.py                                                                  # once it is in the repo
+python3 scripts/widget_check.py
 unset ELLEMENTRY_API_TOKEN
 ```
 Then open every dashboard in the browser through `https://<domain>`.
@@ -715,7 +871,7 @@ also has an **Internal** consent screen.
 
 ## 9. Daily job (systemd)
 The service and timer files, `sync/daily.py` and `sync.env.example` are written by another helper in
-`expand-data-sync/deploy/linux/` and `expand-data-sync/sync/`. Below, `<daily>` is the unit name used there.
+`expand-data-sync/deploy/linux/` and `expand-data-sync/sync/`. The units are `ellementry-daily.service` and `.timer`.
 - The units should run as `ellementry-sync`, with `UMask=0077`, `EnvironmentFile=/etc/ellementry/sync.env`, the
   working directory `/opt/ellementry/repo/expand-data-sync` and the timer at 07:07 IST.
 - They should also run `dw.py agents run all` after a successful build (checklist D6).
@@ -723,7 +879,7 @@ The service and timer files, `sync/daily.py` and `sync.env.example` are written 
 ```bash
 cd /opt/ellementry/repo/expand-data-sync/deploy/linux
 sudo cp ./*.service ./*.timer /etc/systemd/system/
-sudo systemd-analyze verify /etc/systemd/system/<daily>.service /etc/systemd/system/<daily>.timer
+sudo systemd-analyze verify /etc/systemd/system/ellementry-daily.service /etc/systemd/system/ellementry-daily.timer
 sudo systemctl daemon-reload
 ```
 **First manual runs**, in this order:
@@ -734,9 +890,9 @@ sudo -u ellementry-sync -H sh -c 'cd /opt/ellementry/repo/expand-data-sync && se
 # 2. one report into a scratch folder, checked by the loader without loading
 sudo -u ellementry-sync -H sh -c 'cd /opt/ellementry/repo/expand-data-sync && set -a && . /etc/ellementry/sync.env && set +a && .venv/bin/python -m sync.run daily --only retail_sales --out-dir /srv/ellementry/logs/try'
 # 3. the whole job once, through systemd, while watching the log
-sudo systemctl start <daily>.service && journalctl -u <daily>.service -f
+sudo systemctl start ellementry-daily.service && journalctl -u ellementry-daily.service -f
 # 4. then the timer
-sudo systemctl enable --now <daily>.timer && systemctl list-timers '<daily>*'
+sudo systemctl enable --now ellementry-daily.timer && systemctl list-timers 'ellementry-daily*'
 ```
 **First portal sign-in from the server's IP (the owner present).**
 - A new IP can bring a captcha, a new-device check, or a "too many attempts" lock. The run then stops for that portal
@@ -754,10 +910,10 @@ sudo -u ellementry-sync -H sh -c 'Xvfb :99 -screen 0 1400x900x24 >/dev/null 2>&1
 
 **Reading the logs:**
 ```bash
-journalctl -u <daily>.service --since today          # what systemd saw, the exit code
+journalctl -u ellementry-daily.service --since today          # what systemd saw, the exit code
 sudo -u ellementry-sync cat /srv/ellementry/logs/sync/last_run.txt     # one line: how the last run went
 sudo -u ellementry-sync less /srv/ellementry/logs/sync/run_$(date +%F).log
-systemctl list-timers '<daily>*'                     # next and last run
+systemctl list-timers 'ellementry-daily*'                     # next and last run
 ```
 The exact log names are the ones `sync/daily.py` writes. `last_run.txt` and `run_<date>.log` are the Windows job's
 names.
@@ -774,6 +930,10 @@ The scripts are files in the repo (pre-cloud checklist Phase 6, 3 Dec 2026), not
 - `deploy/windows/pull_backups.ps1`: the off-server copy, run on the laptop.
 
 ### 10.1 What, where, how often
+- **Vault (step 5):** after every change of a secret, and at least monthly, the owner saves a snapshot and encrypts it
+  to the same age key, into the outbox: `vault operator raft snapshot save /tmp/vault.snap && age -R /etc/ellementry/backup-recipients.txt
+  -o /srv/outbox/backups/vault_$(date +%F).snap.age /tmp/vault.snap && shred -u /tmp/vault.snap` (the same recipients
+  file as the nightly dumps). A snapshot is useless without 3 unseal shares, which never go into any backup.
 - **Warehouse:**
   - nightly at 01:30, `dw.py backup` as `ellementry-sync` (dumps `0600` in `/srv/ellementry/backups`);
   - the daily job also backs up before each load (`ellementry_dw_auto_*`; it keeps the newest 5 and removes the rest
@@ -814,12 +974,13 @@ pg_restore 18 instead.
 - The off-site machine **pulls**, so the server holds no credentials for it. On the laptop (Windows has `ssh` and
   `scp` built in), a daily scheduled task or by hand:
   ```powershell
-  powershell -ExecutionPolicy Bypass -File deploy\windows\pull_backups.ps1 -Source deploy@<server-ip>:/srv/outbox/backups -Dest <folder outside OneDrive> -Prune
+  powershell -ExecutionPolicy Bypass -File deploy\windows\pull_backups.ps1 -Source deploy@<server-ip>:/srv/outbox/backups -Prune
   ```
   - It copies only new files and checks each one's sha256 against the server's.
   - It refuses a folder inside OneDrive (backups hold customer data).
   - `-Prune` applies the same retention rule to the copies there.
-  - Its log is `pull_backups.log` in that folder.
+  - It saves to `%USERPROFILE%\ellementry_backups` (owner, 3 Dec 2026; `-Dest` for another folder); its log is
+    `pull_backups.log` there.
 - The laptop must be on at least once every 7 days (`OUTBOX_DAYS`), or the outbox copies it missed are gone. The
   dumps themselves stay on the server under the retention rule.
 - Or the server pushes to `<offsite-target>` with a restricted key or `rclone`: add it as a step in
@@ -921,7 +1082,7 @@ Its log is `pull_exports.log` in the archive. It refuses a folder inside OneDriv
 3. [ ] Laptop: final `python dw.py backup` and a fresh app-database dump (6.3), with the app stopped.
 4. [ ] Server: stop the timer, restore both dumps (2.5, 6.3), run `995_roles.sql`, then reconcile and the widget check.
        Or keep the server's own warehouse if the side-by-side showed it identical (owner decision).
-5. [ ] Server: `sudo systemctl enable --now <daily>.timer` at 07:07, then check the next morning's run.
+5. [ ] Server: `sudo systemctl enable --now ellementry-daily.timer` at 07:07, then check the next morning's run.
 6. [ ] DNS for `<domain>` final. Google sign-in (step 8) works for the owner and the COO.
 7. [ ] `BOOTSTRAP_ADMINS`, workspace members and access rules checked.
 8. [ ] Re-check the query tables saved before S1 against the new SQL guard (checklist "Still open").

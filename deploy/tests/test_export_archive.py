@@ -176,3 +176,67 @@ def test_prune_dry_run_removes_nothing(tmp_path):
     ea.prune(exports, outbox, 90, dt.date(2026, 12, 3), apply=False, out=lambda s: None)
     assert len(list((exports / "_inbox/expand").glob("*.xlsx"))) == 3
     assert not (exports / "MANIFEST_PRUNED.tsv").exists()
+
+
+# ---- 3 Dec 2026 review fixes (index row per file, _originals copies, download shas, no index)
+def test_index_keeps_rows_of_files_placed_before_a_failure(tmp_path, monkeypatch):
+    inbox, arc = tmp_path / "_inbox", tmp_path / "arc"
+    put(inbox, "expand/ERP_PENDING_PO__2026-12-02__aa.xlsx", "one", "2026-12-02T05:00:00+00:00")
+    put(inbox, "expand/ERP_PENDING_PO__2026-12-03__bb.xlsx", "two", "2026-12-03T05:00:00+00:00")
+    real, calls = ea.place, []
+
+    def place(src, dst, mode):
+        if not dst.name.endswith(".meta.json"):
+            calls.append(dst)
+            if len(calls) == 2:
+                raise OSError("disk full")
+        real(src, dst, mode)
+
+    monkeypatch.setattr(ea, "place", place)
+    try:
+        ea.archive(inbox, arc, out=lambda s: None)
+    except OSError:
+        pass
+    rows = ea.read_index(arc)
+    assert len(rows) == 1 and (arc / rows[0]["archived"]).exists()
+    monkeypatch.setattr(ea, "place", real)
+    ea.archive(inbox, arc, out=lambda s: None)                                 # the rerun adds only the second file
+    assert len(ea.read_index(arc)) == 2
+    assert len(list(arc.rglob("*.xlsx"))) == 2
+
+
+def test_prune_removes_the_originals_copy_with_its_filed_file(tmp_path):
+    exports, outbox = _server(tmp_path)
+    old = dt.datetime(2026, 8, 1, 10, tzinfo=ea.IST)
+    put(exports, "_originals/expand_2026-08-01/ERP_PENDING_PO__2026-08-01.xlsx", "po-old", mtime=old)
+    man = exports / "MANIFEST.tsv"
+    lines = man.read_text(encoding="utf-8").splitlines()
+    lines = [lines[0] + "\toriginal"] + [ln + "\t" for ln in lines[1:]]
+    lines[1] = lines[1] + "_originals/expand_2026-08-01/ERP_PENDING_PO__2026-08-01.xlsx"
+    man.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    confirm(outbox, *(r["sha256"] for r in ea.read_index(outbox)))
+    ea.prune(exports, outbox, 90, dt.date(2026, 12, 3), apply=True, out=lambda s: None)
+    assert not (exports / "state/ERP_PENDING_PO__2026-08-01__aa.xlsx").exists()
+    assert not (exports / "_originals/expand_2026-08-01").exists()            # file gone, empty day folder gone
+
+
+def test_prune_keeps_a_filed_download_the_laptop_has_not_got(tmp_path):
+    exports, outbox = _server(tmp_path)
+    old = dt.datetime(2026, 8, 1, 10, tzinfo=ea.IST)
+    rows = ea.read_index(outbox)
+    new = next(r for r in rows if r["downloaded"] == "2026-12-02")
+    put(exports, "state/ERP_PENDING_PO__copy.xlsx", "po-new", mtime=old)       # same bytes as the 2 Dec download, old mtime
+    with open(exports / "MANIFEST.tsv", "a", encoding="utf-8") as f:
+        f.write(f"ERP_PENDING_PO\tstate/ERP_PENDING_PO__copy.xlsx\t2026-08-01\t{new['sha256']}\n")
+    confirm(outbox, *(r["sha256"] for r in rows if r is not new))
+    ea.prune(exports, outbox, 90, dt.date(2026, 12, 3), apply=True, out=lambda s: None)
+    assert (exports / "state/ERP_PENDING_PO__copy.xlsx").exists()             # its download is not on the laptop
+    assert not (exports / "state/ERP_PENDING_PO__2026-08-01__aa.xlsx").exists()
+
+
+def test_prune_without_an_index_removes_no_filed_file(tmp_path):
+    exports, outbox = _server(tmp_path)
+    (outbox / ea.INDEX).unlink()
+    ea.prune(exports, outbox, 90, dt.date(2026, 12, 3), apply=True, out=lambda s: None)
+    assert (exports / "state/ERP_PENDING_PO__2026-08-01__aa.xlsx").exists()
+    assert len((exports / "MANIFEST.tsv").read_text(encoding="utf-8").splitlines()) == 5

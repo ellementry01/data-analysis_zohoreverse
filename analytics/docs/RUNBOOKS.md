@@ -1,5 +1,7 @@
 # Runbooks: what to do when…
 
+Linux server (planned, 3 Dec 2026): day-to-day care of the server (Vault unseal, daily job, backups, restore, portal sign-in) is in [`deploy/SERVER_RUNBOOK.md`](../../deploy/SERVER_RUNBOOK.md).
+
 Short procedures for the people running Ellementry Analytics (Phase 8 of `AI_ASSISTANTS_PLAN.md`). Commands run from
 `analytics/` on the server unless stated. Settings live in `analytics/.env`; after changing one, run
 `docker compose up -d --force-recreate app`. Never paste a key or password into chat, a ticket or a commit.
