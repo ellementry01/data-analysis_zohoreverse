@@ -424,6 +424,45 @@ Found: the two `.env` files hold real keys in plain text inside the OneDrive fol
      only `deploy` to its key needs a `Match User deploy` block in the shared sshd settings. Owner, 3 Dec 2026: **keep it
      as it is for now; the change is made later** (with the deferred SSH steps).
 
+   **Access (3 Dec 2026):** our key `ellementry_server` (laptop, ED25519, no passphrase for the scheduled pulls) was
+   added by the owner to **root's** `authorized_keys` (the only login available; the person who manages the server is
+   on leave). SSH listens on **port 2232**, not 22; the laptop's `~/.ssh/config` names the port and key for this
+   server. Interim: once our `deploy` user exists, our key moves there and comes out of root's list (owner's yes then).
+
+   **Step 0 result (3 Dec 2026, read only, nothing changed):**
+   - Ubuntu 24.04.1, 4 cores, 19 GB RAM (18 free), disk 97 GB (72 GB free), 11 GB swap. **Time zone already
+     Asia/Kolkata (IST)**, NTP on: no change needed.
+   - Other projects running: a Next.js app (`command-center`, 127.0.0.1:3000), **Caddy on 80/443** (public; admin API
+     127.0.0.1:2019), **PostgreSQL 16** cluster `main` on 127.0.0.1:5432, a Zabbix monitoring agent (10050, open to
+     the internet). Folders `/srv/app`, `/srv/erp` (user `app`), `/srv/backups`. `/opt` is empty; `/srv/ellementry`
+     and `/srv/outbox` are free.
+   - **No Docker** installed. Not installed: `age`, `vault`. Present: Python 3.12.3, git, psql 16.
+   - Free for us: 8000, 8200, 5433. Taken: 5432 (their PostgreSQL 16), 3000, 80/443 (their Caddy).
+   - Logins: root (all of the last 7 days' logins: 457 by key, 3 by password, 0 failed password attempts) and one
+     other user with sudo. Root login and password login are on; port 2232.
+   - Already set server-wide by someone else: **automatic security updates are on** (`unattended-upgrades` active,
+     both lines "1"). Firewall (ufw) inactive, `iptables` INPUT accepts everything. No fail2ban.
+
+   **To decide with the owner from this (not decided):**
+   - ~~**Docker:** not on the server.~~ Owner, 3 Dec 2026: **install it. Done (3 Dec 2026, SERVER_SETUP 1.5):**
+     Docker 29.10.1, Compose 5.8.1 from Docker's apt repository (key fingerprint checked:
+     9DC8 5822 9FC7 DD38 854A E2D8 8D81 803C 0EBF CD88); 7 new packages, nothing existing upgraded;
+     `/etc/docker/daemon.json` log rotation (20 MB x 5). Docker turned on IP forwarding and set the FORWARD chain to
+     DROP (its normal rules); INPUT is unchanged (accept all, as before). Checked after: the other project's services
+     were not restarted (same start times), their site answers 200 through Caddy, the public ports are the same
+     (2232, 80, 443, 10050). Firewall rules before the install were empty (saved on the laptop). `deploy` is not in
+     the docker group yet (it does not exist yet).
+   - ~~**PostgreSQL:**~~ the warehouse runs on 18 and its dumps are made by pg_dump 18, which PostgreSQL 16 cannot
+     restore. Owner, 3 Dec 2026: **add PostgreSQL 18 as a second cluster. Done (SERVER_SETUP 2.1):** `postgresql-18`
+     and `postgresql-client-18` from the PGDG repository already on the server (3 new packages, nothing upgraded);
+     cluster `18/main` on **127.0.0.1:5434**, 18.7, UTF-8, `en_US.UTF-8` (as the laptop), Asia/Kolkata, starts on
+     boot. Their 16 (5432) was not restarted; their site still answers 200; their nightly `pg_dump` (02:30) still
+     runs version 16 for their cluster. Plain `psql` is now the 18 client (works with their 16). Every host
+     PostgreSQL command in SERVER_SETUP and the runbook now has `-p 5434`, and the URLs, `.pgpass` line, socket name
+     and `ELLEMENTRY_CONN_ELLEMENTRY_PORT` say 5434. Empty so far: no roles, no database (steps 2.2–2.5 next).
+   - **Web:** their Caddy already holds 80/443. Our site would be one more block in their Caddyfile (agreement of
+     whoever runs it), not a second web server.
+
 ## Suggested order and rough effort
 | Phase | Effort | Notes |
 |---|---|---|
