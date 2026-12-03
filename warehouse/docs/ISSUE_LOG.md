@@ -2,7 +2,7 @@
 
 Readable copy of [`Data_Issues_and_Doubts_Log_2026-10-30.xlsx`](Data_Issues_and_Doubts_Log_2026-10-30.xlsx). IDs are the same as in earlier logs; D-122 to D-127 are new. Updated 12 Nov 2026 after the warehouse review (schema 2.17); the workbook is the 30 Oct copy.
 
-**115 solved, 14 unsolved.** (2 Dec 2026: D-080 and D-071 answered by the owner, schema 2.30.) (1 Dec 2026: 10 answered by the owner (D-015, D-027, D-069, D-073, D-075, D-089, D-090, D-103, D-106, D-111); 9 solved from the new Expand / Blinkit / Instamart / Amazon feeds (incl. D-128), D-128 and D-129 added.)
+**115 solved, 15 unsolved.** (3 Dec 2026: D-130 added, on hold by the owner.) (2 Dec 2026: D-080 and D-071 answered by the owner, schema 2.30.) (1 Dec 2026: 10 answered by the owner (D-015, D-027, D-069, D-073, D-075, D-089, D-090, D-103, D-106, D-111); 9 solved from the new Expand / Blinkit / Instamart / Amazon feeds (incl. D-128), D-128 and D-129 added.)
 
 ## Unsolved
 
@@ -22,6 +22,7 @@ Readable copy of [`Data_Issues_and_Doubts_Log_2026-10-30.xlsx`](Data_Issues_and_
 | D-098 | Domestic sales | DOCID is a 19-digit number stored as a number, so its last digits cannot be exact | Ask the ERP team for a text export when convenient (handled meanwhile: DOCID is kept in the raw layer only; not used by the warehouse) Checked 1 Dec 2026: the daily Expand Domestic Sales export still writes DOCID as a number (6.38e+18). | Open - ERP team | Low | ERP team |
 | D-121 | Purchase orders | PO lines with no due date | Fill due dates in the ERP (handled meanwhile: Schema 2.4: due_status 'No due date' on open PO lines) Checked 1 Dec 2026 on Expand's Pending PO report: 5 open PO lines (22 units) still have no due date. | Open - ERP team | Low | ERP team |
 | D-129 | Inventory | FBA stock in the ERP is above Amazon's own count | Found 1 Dec 2026 (Amazon's ledger through the Selling Partner API; report reports/amazon_fba_gap_2026-12-01.xlsx): the ERP shows 2,781 units at FBA locations, Amazon 1,625 (28 Nov). Over Jun 2025 - Aug 2026, 98% of the gap is explained: Amazon removals not booked out of FBA in the ERP +1,620 units; FBA receipts never booked in the ERP -830; Amazon lost / disposed / found never booked (+97 / +118 / -130). Needed in Expand: book every removal order (out of FBA, into Bagru), close the old FBA transfers left 'in transit', write off Amazon's lost / disposed units; check the diya sets CDDEA3738 / CDDEA3755 (75 each booked at FBA that Amazon never received). | Open - ERP team | High | ERP team |
+| D-130 | Retail sales | 39 October retail lines are in the warehouse but in no daily Expand export since | Found 3 Dec 2026 by the server-like reconcile test (pre-cloud checklist Phase 6): 39 lines, 30 bills, Rs 98,823, 08 Jaipur Branch online orders, loaded from the 21 Oct hand export; no daily Expand export since lists them. Possibly cancelled in Expand later: to confirm in Expand. The warehouse keeps a bill until a newer file lists it, so it still counts them; on the server, reconcile shows 3 DIFF lines until this is settled. | On hold (owner, 3 Dec 2026) | Not set | Business (you) |
 
 ## Solved
 

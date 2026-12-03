@@ -134,10 +134,10 @@ log in with the key. The laptop's pull scripts (10.2, 10.5) call plain `ssh`/`sc
 **Do NOT do this at setup.** The server is shared: password login and root login stay as they are until the other
 projects agree. Until then our own login uses the key, and nothing in `/etc/ssh` is changed.
 
-Open point for the owner (not decided): while password login is on server-wide, `deploy` (in the sudo group) can also
+Owner, 3 Dec 2026: **left as it is for now, changed later.** While password login is on server-wide, `deploy` (in the sudo group) can also
 be logged into with its password. Limiting only `deploy` to key login would need a `Match User deploy` block
-(`PasswordAuthentication no`) in `/etc/ssh/sshd_config.d/` and an ssh reload: it touches the shared sshd, so only with
-the owner's yes.
+(`PasswordAuthentication no`) in `/etc/ssh/sshd_config.d/` and an ssh reload: it touches the shared sshd, so it waits with
+the deferred SSH steps. Meanwhile `deploy`'s sudo password must be long and random (1.2).
 
 The full hardening, for when it is agreed. Keep the current session open until a new login with the key works.
 ```bash

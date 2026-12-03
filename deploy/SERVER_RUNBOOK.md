@@ -140,7 +140,7 @@ step 4).
 | 01:30 | nightly backup | `backup.log` ends with `backup: end, 0 problem(s)`; a new `ellementry_dw_<date>_<time>.dump` and `ellementry_analytics_<date>_<time>.dump` in `/srv/ellementry/backups`, and their `.age` copies in `/srv/outbox/backups` |
 | hourly | disk and Vault check | no new line in `problems.log` |
 | 07:07 | daily job (it may first wait up to 45 minutes for the sites to answer) | `last_run.txt` shows the date, the time and `OK` |
-| after the job | reconcile in the run log ("check the totals") | "N of N agree". **Known:** until the owner settles 39 October retail lines (checklist Phase 6, open owner question), the server's reconcile shows 3 DIFF lines |
+| after the job | reconcile in the run log ("check the totals") | "N of N agree". **Known:** until the 39 October retail lines are settled (D-130 in `warehouse/docs/ISSUE_LOG.md`, on hold), the server's reconcile shows 3 DIFF lines |
 | after the job | alerts refreshed (`dw.py agents run all`), then the app's hourly sync picks them up (07-operations) | no "agent's run failed" bell in the app |
 | after 08:00 | the laptop pulls the day's downloads (`pull_exports.ps1`) and backups (`pull_backups.ps1`) | both logs on the laptop end without a problem; exit code 0 |
 
@@ -423,6 +423,6 @@ The pieces SERVER_SETUP does define, to reuse once an update step is written:
 | `BACKUP PROBLEM: no age recipient ...` | `/etc/ellementry/backup-recipients.txt` | put the owner's `age1...` public line there (10.1) |
 | `BACKUP PROBLEM: backup retention reported a problem` | `backup.log` | read the message; the rule is `deploy/backup_retention.py` |
 | `DISK PROBLEM: <path> is N% full` | `problems.log` | section 8 |
-| Reconcile shows 3 DIFF lines | run log, "check the totals" | known until the owner settles the 39 October retail lines (checklist Phase 6) |
+| Reconcile shows 3 DIFF lines | run log, "check the totals" | known until the 39 October retail lines are settled (D-130, on hold) |
 | Laptop's `pull_exports.ps1` or `pull_backups.ps1` exits 1 | `pull_exports.log` / `pull_backups.log` on the laptop | read the message; then pull again. Pull at least every 7 days |
 | Cannot log in over SSH | `ssh -v -i $HOME\.ssh\ellementry_server deploy@<server-ip>` from the laptop*; `/home/deploy/.ssh/authorized_keys` (1.2) | user `deploy` with our key. The SSH settings are shared and not ours (1.3 deferred): ask whoever runs the server before changing anything |
