@@ -25,7 +25,26 @@ def apply_dashboard_filters(spec: QuerySpec, filters: list[dict]) -> QuerySpec:
         elif f.get("type") == "values":
             vals = v if isinstance(v, list) else [v]
             spec.filters = [x for x in spec.filters if x.field != f["field"]] + [Filter(field=f["field"], op="in", value=vals)]
+        elif f.get("type") == "as_of":
+            # 3 Dec 2026 (owner): one stock day. Widgets that show the newest day carry "<dataset>.is_latest = true";
+            # a picked day replaces that (and any filter on the day field itself). Widgets with neither (a trend) keep
+            # their own dates. Unset = each source's newest day, i.e. the widgets as saved.
+            if not valid_day(v):
+                continue
+            latest = f["field"].rsplit(".", 1)[0] + ".is_latest"
+            if not any(x.field in (f["field"], latest) for x in spec.filters):
+                continue
+            spec.filters = [x for x in spec.filters if x.field not in (f["field"], latest)] + [Filter(field=f["field"], op="eq", value=v)]
     return spec
+
+
+def valid_day(v) -> bool:
+    import datetime as dt
+
+    try:
+        return isinstance(v, str) and dt.date.fromisoformat(v).isoformat() == v
+    except ValueError:
+        return False
 
 DOMAINS = {"", "executive", "sales", "stock", "operations", "purchasing", "returns", "quick_commerce", "marketing",
            "finance", "customer", "product", "design", "data"}

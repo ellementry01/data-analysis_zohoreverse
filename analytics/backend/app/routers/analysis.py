@@ -195,10 +195,13 @@ def get_dashboard_by_key(key: str, ws: m.Workspace = Depends(viewer), db: Sessio
 def _clean_filters(filters: list[dict]) -> list[dict]:
     out = []
     for i, f in enumerate(filters):
-        if f.get("type") not in ("date_range", "values"):
-            raise HTTPException(400, "Dashboard filters must be of type date_range or values")
+        if f.get("type") not in ("date_range", "values", "as_of"):
+            raise HTTPException(400, "Dashboard filters must be of type date_range, values or as_of")
+        if f["type"] == "as_of" and (not f.get("field") or (dash_svc.filter_is_set(f.get("value")) and not dash_svc.valid_day(f["value"]))):
+            raise HTTPException(400, "An as_of filter needs a field and a value of YYYY-MM-DD (or none for the newest day)")
         out.append({"id": f.get("id") or f"f{i}", "type": f["type"], "label": f.get("label") or f.get("field", ""),
-                    "field": f.get("field") or "@time", "value": f.get("value")})
+                    "field": f.get("field") or "@time", "value": f.get("value")}
+                   | ({"missing_note": True} if f["type"] == "values" and f.get("missing_note") else {}))
     return out
 
 
@@ -334,12 +337,21 @@ def duplicate_dashboard(did: int, name: str | None = None, ws: m.Workspace = Dep
 
 
 @router.get("/dashboards/{did}/values")
-def filter_values(did: int, field: str, ws: m.Workspace = Depends(viewer), db: Session = Depends(get_session), user: str = Depends(current_user)):
-    """Distinct values for a dashboard 'values' filter."""
+def filter_values(did: int, field: str, as_of_field: str | None = None, as_of: str | None = None,
+                  ws: m.Workspace = Depends(viewer), db: Session = Depends(get_session), user: str = Depends(current_user)):
+    """Distinct values for a dashboard 'values' or 'as_of' filter. With as_of_field: only the values present on that
+    stock day (as_of=YYYY-MM-DD), or on each source's newest day (no as_of), so the dashboard can say which groups have
+    no stock record on the day picked."""
     from ..services.spec import Dimension
 
     _dashboard(db, ws, did)   # the dashboard must exist and be visible to this user
-    res = _run(db, ws, QuerySpec(dimensions=[Dimension(field=field)], limit=500), user, source="dashboard")
+    filters = []
+    if as_of_field:
+        if as_of and not dash_svc.valid_day(as_of):
+            raise HTTPException(400, "as_of must be YYYY-MM-DD")
+        filters = [Filter(field=as_of_field, op="eq", value=as_of) if as_of
+                   else Filter(field=as_of_field.rsplit(".", 1)[0] + ".is_latest", op="eq", value=True)]
+    res = _run(db, ws, QuerySpec(dimensions=[Dimension(field=field)], filters=filters, limit=500), user, source="dashboard")
     return [r[0] for r in res["rows"] if r[0] is not None]
 
 

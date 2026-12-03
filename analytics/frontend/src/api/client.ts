@@ -178,7 +178,9 @@ export interface QueryResult {
   applied_spec?: QuerySpec;
 }
 export interface Report { id: number; name: string; description: string; chart_type: string; spec: QuerySpec; options: any; updated_at: string }
-export interface DashFilter { id: string; type: "date_range" | "values"; label: string; field: string; value: any }
+/** as_of: one stock day (YYYY-MM-DD; null = each source's newest day). missing_note: on a values filter, say which of its
+ *  values have no record on the stock day picked. */
+export interface DashFilter { id: string; type: "date_range" | "values" | "as_of"; label: string; field: string; value: any; missing_note?: boolean }
 export interface Widget { id: number; title: string; chart_type: string; spec: QuerySpec; options: any; layout: { x: number; y: number; w: number; h: number }; report_id: number | null }
 export interface Dashboard { id: number; key: string; domain: string; name: string; description: string; filters: DashFilter[]; is_template: boolean; widgets: Widget[]; widget_count: number; updated_at: string }
 export interface Relationship { id: number; from_dataset_id: number; from_column: string; to_dataset_id: number; to_column: string; cardinality: string }
