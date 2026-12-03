@@ -71,7 +71,7 @@ The scan read and searched the code only, with no tools installed. **There is ve
 |---|---|---|---|
 | D1 | `backend/app/services/expressions.py:92` `referenced_columns()` | Nothing calls it. | Remove. |
 | D2 | `backend/app/services/ingest.py:246` `coerce_preview()` | Nothing calls it. | Remove. |
-| D3 | `expand-data-sync/sync/dates.py:53,57` `ddmmyyyy` / `mmddyyyy` | Only tests use them. | Owner decides: remove them with their tests, or keep them. |
+| D3 | `expand-data-sync/sync/dates.py:53,57` `ddmmyyyy` / `mmddyyyy` | Only tests use them. | Owner, 3 Dec 2026: **keep them.** |
 | D4 | `analytics/scripts/stock_warehouse_only.py` | A one-off; it has now been run on live. | Move to `archive/` after the commit. |
 | D5 | `analytics/scripts/import_issue_log.py` | A one-off import, done 7 Nov. | Keep. The docs and the data-issues code point to it. |
 | D6 | **Daily job never runs `dw.py agents run all`** | `07-operations.md:118` says to run it after every rebuild, but `run_daily.ps1` doesn't, so the stock and operations alerts go stale. | **A bug: add it to the daily job.** It goes into Phase 5 on the server, or into the laptop's daily job now. |
@@ -86,7 +86,7 @@ Kept on purpose: `update_dashboard_widgets.py` (the only way to edit the Stock a
   - `vulture --min-confidence 80` on `analytics/backend/app`, `analytics/scripts`, `warehouse` and
     `expand-data-sync/sync`: one hit, a false positive (the `exc` argument a FastAPI error handler must take).
   - Frontend: `tsc --noUnusedLocals` (instead of `knip`, nothing to install): no unused code.
-- [x] D1, D2: already removed (2 Dec, commit 24f4939d). D3: kept, owner decides (see the decisions list).
+- [x] D1, D2: already removed (2 Dec, commit 24f4939d). D3: kept (owner, 3 Dec 2026).
 - [x] D4: `stock_warehouse_only.py` moved to `archive/retired_scripts_2026-12-03/` (out of git; in git history too).
 - [x] D6 (alerts step in the daily job), D7 (`PG_BIN` falls back to `PATH`), D8 (`ADMIN_DATABASE_URL` is a setting in
   `sync.daily`; `run_daily.ps1` stays laptop-only): all done.
@@ -360,7 +360,7 @@ Found: the two `.env` files hold real keys in plain text inside the OneDrive fol
   - Only confirmed files are removed from the server (end-to-end test on local folders passed).
   - `reconcile.py --files-window` (server only) compares just the dates the files cover. Without the flag its output
     is identical to the 11:09 run.
-- [ ] **Owner question, found by the server-like reconcile test:** 39 October retail lines (30 bills, ₹98,823,
+- [x] **On hold (owner, 3 Dec 2026), logged as D-130 in `warehouse/docs/ISSUE_LOG.md`.** Found by the server-like reconcile test: 39 October retail lines (30 bills, ₹98,823,
   08 Jaipur Branch online orders) are in the warehouse from the 21 Oct hand export but in no daily Expand export
   since. Possibly cancelled in Expand later; to confirm there. The warehouse keeps a bill until a newer file lists it,
   so it still counts them. On the server, reconcile will show this as 3 DIFF lines until it is settled.
@@ -421,7 +421,8 @@ Found: the two `.env` files hold real keys in plain text inside the OneDrive fol
      needs IST), a full `apt upgrade`, Docker's `daemon.json` and restart, an existing PostgreSQL (use our own cluster
      on a free port), an existing web server on 80/443 (add our site to it instead of Caddy), ports already in use.
    - While password login is on server-wide, `deploy` (sudo) can also be logged into with its password. Limiting
-     only `deploy` to its key needs a `Match User deploy` block in the shared sshd settings: owner's yes needed.
+     only `deploy` to its key needs a `Match User deploy` block in the shared sshd settings. Owner, 3 Dec 2026: **keep it
+     as it is for now; the change is made later** (with the deferred SSH steps).
 
 ## Suggested order and rough effort
 | Phase | Effort | Notes |
