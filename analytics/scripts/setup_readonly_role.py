@@ -31,6 +31,16 @@ def main() -> int:
         return 1
     print(r.stdout.strip())
     url = f"postgresql+psycopg://{ROLE}:{password}@db:5432/ellementry_analytics"
+    if "--vault" in sys.argv[1:]:
+        # Server (SERVER_SETUP step 5): analytics/.env is rendered by Vault Agent, so the value goes into Vault instead
+        # (needs VAULT_ADDR and a token with the ellementry-admin policy). Passed on stdin: never on a command line.
+        v = subprocess.run(["vault", "kv", "patch", "ellementry/app", f"{KEY}=-"], input=url, capture_output=True, text=True)
+        if v.returncode != 0:
+            sys.stderr.write("The role was changed but Vault was not updated; run this again:\n" + (v.stderr or v.stdout)[-1000:] + "\n")
+            return 1
+        print(f"{KEY} written to Vault ellementry/app (password not shown). Vault Agent re-renders analytics/.env within "
+              "a few minutes; then: docker compose up -d --force-recreate app")
+        return 0
     lines = open(ENV, encoding="utf-8").read().splitlines() if os.path.exists(ENV) else []
     if os.path.exists(ENV):
         shutil.copyfile(ENV, ENV + ".bak")

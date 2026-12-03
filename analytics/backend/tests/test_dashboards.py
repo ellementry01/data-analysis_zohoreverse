@@ -240,3 +240,11 @@ def test_viewer_can_read_but_not_edit_dashboards(client, mini, dash):
     assert client.post(api(ws, "/dashboards"), json={"name": "x"}, headers=h).status_code == 403
     assert client.delete(api(ws, f"/dashboards/{did}"), headers=h).status_code == 403
     assert client.put(api(ws, f"/dashboards/{did}/layout"), json=[], headers=h).status_code == 403
+
+
+def test_filter_values_newest_first(client, mini, dash):
+    # 3 Dec 2026 review: the stock-day picker asks for the newest values first, so the 500-value cap drops the oldest
+    did, _ = dash
+    r = client.get(api(mini["ws"], f"/dashboards/{did}/values"), params={"field": "sales.channel", "newest_first": "true"})
+    assert r.status_code == 200, r.text
+    assert r.json() == ["Shopify", "Amazon"]

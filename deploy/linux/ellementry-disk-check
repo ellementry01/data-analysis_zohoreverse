@@ -1,5 +1,5 @@
 #!/bin/sh
-# Hourly disk-space check on the server (deploy/SERVER_SETUP.md step 10.4; pre-cloud checklist Phase 6).
+# Hourly disk-space and Vault check on the server (deploy/SERVER_SETUP.md steps 10.4 and 5; pre-cloud checklist Phase 6).
 # Installed as /usr/local/sbin/ellementry-disk-check, run by ellementry-disk-check.timer.
 # Writes one problem line (problems log and syslog) per filesystem fuller than LIMIT percent, at most once a day each,
 # and a mail when ALERT_EMAIL is set and a mail relay works (owner decision). Settings: /etc/ellementry/backup.conf.
@@ -27,4 +27,24 @@ for p in / /srv/ellementry /var/lib/postgresql /var/lib/docker; do
       | mail -s "ellementry server: disk ${use}% full" "$ALERT_EMAIL"
   fi
 done
+
+# Vault (SERVER_SETUP step 5) starts sealed after a reboot: until the owner unseals it, no env files are rendered, the
+# daily job fails and the app does not start. "vault status" exits 2 when sealed (0 unsealed, 1 error/unreachable).
+if command -v vault >/dev/null 2>&1 && systemctl is-enabled --quiet vault 2>/dev/null; then
+  VAULT_ADDR=http://127.0.0.1:8200 vault status >/dev/null 2>&1
+  rc=$?
+  if [ "$rc" -ne 0 ]; then
+    mark="$STATE/vault.$(date +%F)"
+    if [ ! -e "$mark" ]; then
+      touch "$mark"
+      [ "$rc" -eq 2 ] && msg="VAULT PROBLEM: Vault is sealed: unseal it (SERVER_SETUP 5.1) or the daily job and the app stop" \
+                      || msg="VAULT PROBLEM: Vault does not answer on 127.0.0.1:8200 (vault status exit $rc)"
+      echo "$(date '+%F %T') $msg" >> "$LOG"
+      logger -p user.err -t ellementry-vault "$msg"
+      if [ -n "$ALERT_EMAIL" ] && command -v mail >/dev/null 2>&1; then
+        echo "$msg" | mail -s "ellementry server: Vault needs attention" "$ALERT_EMAIL"
+      fi
+    fi
+  fi
+fi
 exit 0

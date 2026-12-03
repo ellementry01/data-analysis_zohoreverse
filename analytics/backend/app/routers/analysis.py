@@ -337,7 +337,7 @@ def duplicate_dashboard(did: int, name: str | None = None, ws: m.Workspace = Dep
 
 
 @router.get("/dashboards/{did}/values")
-def filter_values(did: int, field: str, as_of_field: str | None = None, as_of: str | None = None,
+def filter_values(did: int, field: str, as_of_field: str | None = None, as_of: str | None = None, newest_first: bool = False,
                   ws: m.Workspace = Depends(viewer), db: Session = Depends(get_session), user: str = Depends(current_user)):
     """Distinct values for a dashboard 'values' or 'as_of' filter. With as_of_field: only the values present on that
     stock day (as_of=YYYY-MM-DD), or on each source's newest day (no as_of), so the dashboard can say which groups have
@@ -351,7 +351,12 @@ def filter_values(did: int, field: str, as_of_field: str | None = None, as_of: s
             raise HTTPException(400, "as_of must be YYYY-MM-DD")
         filters = [Filter(field=as_of_field, op="eq", value=as_of) if as_of
                    else Filter(field=as_of_field.rsplit(".", 1)[0] + ".is_latest", op="eq", value=True)]
-    res = _run(db, ws, QuerySpec(dimensions=[Dimension(field=field)], filters=filters, limit=500), user, source="dashboard")
+    # newest_first (the stock-day picker): the 500-value cap then drops the OLDEST days, never the newest (review 3 Dec)
+    from ..services.spec import SortBy
+
+    spec = (QuerySpec(dimensions=[Dimension(field=field, alias="v")], sort=[SortBy(field="v", dir="desc")], filters=filters, limit=500)
+            if newest_first else QuerySpec(dimensions=[Dimension(field=field)], filters=filters, limit=500))
+    res = _run(db, ws, spec, user, source="dashboard")
     return [r[0] for r in res["rows"] if r[0] is not None]
 
 

@@ -10,16 +10,15 @@ Tick each item off as it is done.
 - Warehouse changes follow the usual order: backup, trial, live, reconcile.
 
 ## Phase 0: finish what is in flight
-- [ ] Live schema 2.30 rebuild finished: SUCCEEDED, totals reconciled, before/after shown.
-- [ ] Confirm the DEPL Lucknow / Delhi / Mumbai seed change on the trial copy. It went to live without a trial.
-- [ ] Re-sync the app datasets and add the warehouse stock metric (`configure_warehouse_workspace.py`).
-- [ ] Edit the 13 stock widgets in place (`stock_warehouse_only.py`, dry run first).
-- [ ] Run the widget check: 0 problems.
-- [ ] Issue log: mark D-080 and D-071 solved, and add a note on D-006.
-- [ ] Commit the uncommitted work in both repos, on the owner's yes:
-  - main repo: 12 files changed, 4 new;
-  - `expand-data-sync`: emailed-code sign-in, 3 files changed, 5 new.
-- [ ] Read the 3 Dec 07:07 run log. It is the first automatic sign-in by emailed code.
+**All done (ticked 3 Dec 2026 from HANDOFF_2026-12-02 and git):**
+- [x] Live schema 2.30 rebuild finished: SUCCEEDED, reconcile 31/31, 0 unknown snapshot locations.
+- [x] DEPL Lucknow / Delhi / Mumbai: on trial 2 Dec 14:13, on live 14:34 (backup first), reconcile 31/31, totals unchanged.
+- [x] App datasets re-synced and the warehouse stock metric added (`configure_warehouse_workspace.py`).
+- [x] The 13 stock widgets edited in place (`stock_warehouse_only.py`, now retired to `archive/retired_scripts_2026-12-03/`).
+- [x] Widget check: 105 widgets, 0 problems.
+- [x] Issue log: D-080 and D-071 solved, note on D-006 (115 solved / 14 unsolved).
+- [x] Committed in both repos on the owner's yes (and pushed to GitHub, 3 Dec, owner's request).
+- [x] 3 Dec run log read: it ran at 10:21 (laptop asleep at 07:07); every download worked.
 
 ## Phase 1: folder clean-up (about 9.8 GB today)
 | What | Size | Found | Proposed |
@@ -82,17 +81,21 @@ The scan read and searched the code only, with no tools installed. **There is ve
 
 Kept on purpose: `update_dashboard_widgets.py` (the only way to edit the Stock and Fulfilment dashboards in place), `load_test.py` (useful for sizing the server), `check_reorder_engine.py`, `warehouse/agents/`, `demo.py` (the tests use it), and `try.ps1` (a manual tool).
 
-### Earlier plan
-- [ ] Run dead-code finders, report only, no automatic deletes:
-  - `vulture` on `analytics/backend`, `warehouse` and `expand-data-sync/sync`;
-  - `knip` on `analytics/frontend`.
-- [ ] Review the candidates found so far:
-  - [ ] `analytics/scripts/build_executive_dashboards.py`: running it would rebuild the live dashboards, so it must not be run. Retire it, or lock it to new workspaces only.
-  - [ ] `analytics/scripts/update_dashboard_widgets.py`: older than `stock_warehouse_only.py`. Is it still needed?
-  - [ ] `analytics/scripts/load_test.py`: mentioned only in the docs.
-  - [ ] `warehouse/agents/`: check whether anything still calls it.
-  - [ ] Unused API routes and frontend pages, from the finder output.
-- [ ] Run `/simplify` on the parts kept, then the tests for each part changed.
+### Phase 2 done (3 Dec 2026)
+- [x] Dead-code finders (owner's OK to install them in a scratch environment, not the project's):
+  - `vulture --min-confidence 80` on `analytics/backend/app`, `analytics/scripts`, `warehouse` and
+    `expand-data-sync/sync`: one hit, a false positive (the `exc` argument a FastAPI error handler must take).
+  - Frontend: `tsc --noUnusedLocals` (instead of `knip`, nothing to install): no unused code.
+- [x] D1, D2: already removed (2 Dec, commit 24f4939d). D3: kept, owner decides (see the decisions list).
+- [x] D4: `stock_warehouse_only.py` moved to `archive/retired_scripts_2026-12-03/` (out of git; in git history too).
+- [x] D6 (alerts step in the daily job), D7 (`PG_BIN` falls back to `PATH`), D8 (`ADMIN_DATABASE_URL` is a setting in
+  `sync.daily`; `run_daily.ps1` stays laptop-only): all done.
+- [x] `build_executive_dashboards.py`: locked (code review A17): an existing dashboard is skipped unless
+  `--replace-existing`, and Stock / Fulfilment are never rebuilt. Kept: it is the only way to add a new dashboard.
+- [x] `update_dashboard_widgets.py`, `load_test.py`, `warehouse/agents/` (run by `dw.py agents run all` in the daily
+  job): kept on purpose.
+- [ ] `/simplify` on the parts kept: **not run, on purpose.** The finders found almost nothing to remove, and a broad
+  clean-up just before the move would change code that is tested and on live. Better after the switch.
 
 ## Phase 3: bugs and tests
 **2 Dec:**
@@ -108,24 +111,45 @@ Kept on purpose: `update_dashboard_widgets.py` (the only way to edit the Stock a
 - **Batch C: all fixed, plus the 4 Batch B leftovers.** Tests pass. Not committed and not on live yet.
 **Known bugs to fix:**
 - [x] `run_daily.ps1`: the status line names only the last problem. It now lists every problem (fixed with the 7 sync issues).
-- [ ] Fix any bugs the Phase 2 finders or the `/code-review` runs below turn up.
+- [x] Fix any bugs the Phase 2 finders or the `/code-review` runs below turn up (Phase 2 finders: none).
 
-**Code review:**
-- [ ] Run `/code-review high` on each repo: the warehouse, the app backend and frontend, and `expand-data-sync`.
-- [ ] Fix the confirmed findings, each with a test.
+**Code review (3 Dec 2026), of everything since the 2 Dec review:**
+- [x] `/code-review high` on `expand-data-sync`: 6 findings, all fixed with tests (see Phase 5 additions).
+- [x] `/code-review high` on the main repo (warehouse, app backend and frontend, deploy): 12 findings, all fixed:
+  - 1 `dw.py backup` writes `<file>.partial` and gives it the real name only after `pg_restore --list` passes;
+  - 2 a stock-date filter set back to "Newest" no longer falls back to the saved day (checked in the browser);
+  - 3, 12 tiles are hidden as "no record" only for one-day stock tiles, never while loading or after an error, and
+    they reload after "Refresh data";
+  - 4 the stock-date list asks for the newest days first, so the 500-value cap drops the oldest;
+  - 5 Ask AI on the Stock dashboard uses the picked stock day (or the newest) unless the question is a trend or
+    names its own day;
+  - 6, 7, 8 `deploy/export_archive.py`: one index row per file as soon as it is placed; the 90-day clean-up also
+    removes the `_originals/` copy, removes a filed download only once the laptop has it, and removes nothing filed
+    while the outbox has no index (4 new tests, 23 pass);
+  - 9 `pull_backups.ps1` no longer reports a problem when the server's backup outbox is empty;
+  - 10 Enter on the SKU picker opens a SKU only from the open list;
+  - 11 `mart.v_stock_by_date` also requires `is_stock_holding` for ERP and franchise stock, as the latest-stock view
+    does. Backup `ellementry_dw_2026-12-03_1236.dump`, then trial, then live: every stock group has the same days,
+    rows and units before and after (no such rows today; it is a guard).
+- [x] Each fix has a test where one can be written (the frontend fixes were checked in the browser).
 
 **One full test run of everything** (not mid-round), all on the trial copy:
 
-| Suite | Expected |
-|---|---|
-| warehouse | about 2.5 h |
-| app backend | 658+ passed |
-| frontend | `typecheck` and `build` pass |
-| sync | 43 passed |
+| Suite | Expected | Result (3 Dec 2026, after the review fixes) |
+|---|---|---|
+| warehouse | about 2.5 h | **193 passed, 7 skipped, 2 failed** (2 h 31 min); both fixed, `test_roles_sql.py` then **14 passed**. (1) `test_schema_version_row_is_the_next_one` still expected 995 to carry the newest version, which stopped being true when 390 took 2.32: the test now checks 995 = 2.31 and unique. (2) the metrics role could not read `mart.v_stock_by_date` on the trial copy, built there as postgres; 995 run again on the trial copy, as its header says to. Live had 0 such objects. |
+| app backend | 658+ passed | **867 passed, 1 skipped** |
+| frontend | `typecheck` and `build` pass | **pass** (`npm run build`, which type-checks first) |
+| sync | 43 passed | **103 passed** |
+| deploy (`deploy/tests`) | – | **23 passed** |
 
 **Dependency check:**
-- [ ] `pip-audit` on the 3 Python environments, and `npm audit` on the frontend.
-- [ ] Pin the exact versions that will be installed on the server.
+- [x] `pip-audit` on the 3 requirements files (3 Dec): **no known vulnerabilities.**
+- [x] `npm audit` on the frontend (3 Dec): 2 high advisories, both in `react-router` 7.18.4 (pinned): a denial of
+  service in server-side rendering and prototype pollution in its data-loader deserialiser. This app renders only in
+  the browser and uses neither, so the practical risk is low. The fix is the patch release 7.18.7: **owner's OK needed
+  to download it** (then build, type check, and open every page).
+- [x] Exact versions pinned (Phase 5, 3 Dec).
 
 ## Phase 4: security
 - [x] Security review of all three code areas (2 Dec; results below). Fixes S1–S9 done 3 Dec (not committed).
@@ -134,9 +158,12 @@ Kept on purpose: `update_dashboard_widgets.py` (the only way to edit the Stock a
   - The list covers: Anthropic key, database passwords, Expand, Amazon SP-API, Gmail OAuth, and the portals.
   - It becomes the input for Vault.
 - [x] Check the database roles against `warehouse/docs/RELEASE_CHECKLIST.md` (2 Dec): correct; gap = 52 objects owned by `postgres` (S7).
-- [ ] Turn on app sign-in. The dashboards must not be reachable without it once they are on a public address.
-- [ ] Confirm the Gmail OAuth consent screen is set to **Internal**.
-- [ ] Decide which customer data goes to the server (see Phase 5).
+- [x] App sign-in: built and enforced. In `dev` mode the app refuses any address that is not localhost, and
+  `AUTH_MODE=google` refuses to start without the Google settings (tests in `test_identity.py`, `test_security_*`).
+  It is switched on at server step 8, with a Google sign-in client the owner creates; nothing more to do on the laptop.
+- [ ] **Owner:** confirm the Gmail OAuth consent screen is set to **Internal** (Google Cloud console -> APIs & Services
+  -> OAuth consent screen -> "User type"). Not checked by me: Claude in Chrome was not connected on 3 Dec.
+- [x] Customer data on the server (owner, 3 Dec): the loaded warehouse only; downloads kept 90 days there.
 
 ### Phase 4 results (2 Dec 2026, evening)
 - **Security review:** two read-only reviewers (the app; the warehouse and daily export), ranked findings below. Nothing is fixed yet; it waits for the owner. Today the app is reachable only on this PC (dev mode, localhost), so nothing below is exposed yet. **All must be fixed before the server is public.**
@@ -279,6 +306,24 @@ Found: the two `.env` files hold real keys in plain text inside the OneDrive fol
 - **Pinned:** all requirements files pin the laptop's exact versions. `python-dotenv` was missing from `warehouse/requirements.txt` and is now added.
 - **Widget check** is now in the repo: `analytics/scripts/widget_check.py` (`--base`, `--workspace`, with `ELLEMENTRY_API_TOKEN` when sign-in is on).
 
+### Phase 5 additions (3 Dec 2026, afternoon)
+- [x] **Runbook step 5 rewritten for Vault** (owner: "Vault from the start"): Vault on the server, localhost only,
+  integrated storage, audit log, KV `ellementry/sync` and `ellementry/app`, read-only policies, AppRole for Vault
+  Agent. The Agent renders `/run/ellementry/sync.env` and `/run/ellementry/app.env`; the old paths
+  (`/etc/ellementry/sync.env`, `analytics/.env`) are links to them, so the code and every other step stay as they
+  were. The owner types each secret (`vault kv patch ... NAME=-`, from the keyboard). Manual unseal with 3 of 5 shares
+  kept by the owner; the hourly check (`ellementry-disk-check`) now also alerts when Vault is sealed. Monthly Vault
+  snapshot, age-encrypted, in 10.1. `setup_readonly_role.py --vault` writes its password into Vault. TO TEST on the
+  server.
+- [x] **Review of the work since the 2 Dec review** (sync repo), 6 findings, all fixed with tests (33 pass):
+  - the daily unit pointed at `/srv/ellementry/expand-data-sync`, where `../warehouse` and `../deploy` do not exist
+    and `logs/` was read-only: now `/opt/ellementry/repo/expand-data-sync`, as the runbook;
+  - `PLAYWRIGHT_BROWSERS_PATH` and `LOCALAPPDATA` set in the unit (Chromium was installed where the job did not look);
+  - `TimeoutStartSec` 5 h -> 7 h (worst case about 6 h; systemd would have stopped a load half-way);
+  - no child process gets `CREDENTIALS_DIRECTORY`; a password in `ADMIN_DATABASE_URL` is refused in any form;
+    `ELLEMENTRY_ARCHIVE_DIR` and `EXPORT_ARCHIVE_DIR` both work in both daily scripts (one archive, not two).
+- Runbook step 3 corrected: everything is pinned, `python-dotenv` included.
+
 ## Phase 6: backups and space
 - [x] Copy one backup off the server every night (3 Dec, ready for the server; not committed):
   - `deploy/linux/ellementry-backup` (nightly 01:30): warehouse and app dumps, verified, encrypted with age into
@@ -316,21 +361,42 @@ Found: the two `.env` files hold real keys in plain text inside the OneDrive fol
   so systemd would not have started it. It is now `/srv/ellementry/logs`, plus `/srv/outbox/exports`.
 
 ## Phase 7: documents
-- [ ] Bring the warehouse README and context 08 up to 2.30.
-- [ ] Write a server runbook: how to start and stop, where the logs are, how to restore, and how to sign the portals back in.
-- [ ] Update context 07 (operations) for the server.
+- [x] Bring the warehouse README and context 08 up to date: both now at schema 2.32 (3 Dec 2026). Found on the way and
+  fixed: `build_db.sh` did not list `390_stock_by_date.sql` (a fresh build would not have recorded 2.32); context 08
+  still described the old laptop's Docker connector and password file.
+- [x] Write a server runbook: [`deploy/SERVER_RUNBOOK.md`](../../deploy/SERVER_RUNBOOK.md) (3 Dec 2026): what runs
+  where, start/stop/status, after a reboot (unseal), logs and a healthy day, the daily job, signing the portals back
+  in, backups and restore, disk and the 90-day clean-up, updating the code, a symptom table. Linked from RUNBOOKS.md.
+- [x] Update context 07 (operations) for the server: new section "On the server (planned, 3 Dec 2026)"; the daily
+  export, backups, test counts and reconcile (31/31) brought up to date.
+- Also corrected in SERVER_SETUP: step 5.5 now names `EXPAND_FRANCHISE_URL/USER/PASS` (the franchise password goes
+  into Vault too); 6.6 `widget_check.py` is in the repo; `<daily>` is `ellementry-daily`; the Vault trade-off note
+  says the nightly backup also waits for the unseal. `sync.env.example`'s header now matches the Vault setup.
+
+**Gaps the runbook found, to settle before or on the server (not decided; no step written yet):**
+- How to update the code on the server (git pull, rebuild, restart, pausing the daily timer meanwhile).
+- Restoring a Vault snapshot; restoring the warehouse over an existing `ellementry_dw` (2.5 assumes an empty server).
+- A systemd unit that starts the app only after Vault has rendered `app.env` (5.4 suggests one; TO TEST).
+- A mail relay for `ALERT_EMAIL` (owner decision 10.4): until then alerts only reach `problems.log` and syslog.
+- The daily job writes failures only to `last_run.txt` and the journal: no `problems.log` line or mail
+  (an `OnFailure=` unit would add one).
+- The encrypted backups in `/srv/outbox/backups` are deleted after 7 days whether or not the laptop pulled them.
+- Server command lines for `sync.portals check` / `signin` and `sync.daily --dry-run`.
 
 ## Decisions needed from the owner
 1. ~~`.ua/` (1.4 GB): what is it? Can it go?~~ Owner, 2 Dec: **keep it for now.** It stays on the laptop and does not go to the server.
 2. ~~The backup retention rule.~~ Owner, 3 Dec: **the proposal** (newest 3 plus one per month for 12 months; outbox
-   copies 7 days; logs 30 days). Set as `RETENTION=apply` in `backup.conf` on the server. Still open: where the
-   off-server copy goes (proposed: the laptop pulls, into a folder outside OneDrive).
-3. Do raw customer exports go to the server, or only the loaded warehouse? Owner, 3 Dec: leaning **warehouse only**.
-   Open point: `reconcile.py` (the 31 checks after each load) reads the filed export history, so with no history on
-   the server it cannot agree. Options in the 3 Dec reply; waiting for the owner's pick.
-4. ~~Vault now, or encrypted env files first?~~ Owner, 3 Dec: **Vault from the start.** Runbook step 5 to be
-   rewritten for it.
-5. Who signs the portals in once from the server, if they ask for new-device checks?
+   copies 7 days; logs 30 days). Set as `RETENTION=apply` in `backup.conf` on the server. ~~Where the off-server
+   copy goes.~~ Owner, 3 Dec: **the laptop** keeps every file, organised (backups with `pull_backups.ps1` into
+   `%USERPROFILE%\ellementry_backups`, now its default; downloads with `pull_exports.ps1` into `%USERPROFILE%\ellementry_archive`).
+3. ~~Do raw customer exports go to the server, or only the loaded warehouse?~~ Owner, 3 Dec: **the warehouse, plus
+   the downloads for 90 days**; the laptop keeps every file. The reconcile point is settled by
+   `reconcile.py --files-window` on the server (only the dates the server's files cover).
+4. ~~Vault now, or encrypted env files first?~~ Owner, 3 Dec: **Vault from the start.** Runbook step 5 rewritten
+   for it (3 Dec).
+5. ~~Who signs the portals in once from the server, if they ask for new-device checks?~~ Owner, 3 Dec: **the
+   automation, no person.** The current sign-in (emailed codes read automatically) is used as it is; if a portal
+   blocks it on the server, it is dealt with then (runbook section on signing the portals back in).
 6. Can I create the SSH key, and make the server security changes? ~~Where is the server located?~~ Owner, 3 Dec:
    **India.**
 

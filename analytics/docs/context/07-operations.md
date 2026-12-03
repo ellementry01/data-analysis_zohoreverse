@@ -1,8 +1,30 @@
 # 07 — Running, configuring, testing
 
-The machine is Windows 10. Shells are PowerShell 5.1 and Git Bash. Use absolute paths.
+The machine is the Windows 11 laptop (since 17 Nov 2026; see 09 'NEW LAPTOP'). Shells are PowerShell 5.1 and Git Bash. Use absolute paths.
+Everything in this file is for the laptop and still applies until the move to the server. The server is in the next section.
 
-## Docker (the main way it runs now)
+## On the server (planned, 3 Dec 2026)
+Nothing is on the server yet. The target is one Ubuntu 24.04 server in India (checklist, decision 6). How it is set up: [`deploy/SERVER_SETUP.md`](../../../deploy/SERVER_SETUP.md) (steps 1-11). How it is run day to day: [`deploy/SERVER_RUNBOOK.md`](../../../deploy/SERVER_RUNBOOK.md). Status: `docs/PRE_CLOUD_CHECKLIST.md`, Phases 4-6.
+
+What changes on the server:
+
+| | Laptop (today) | Server (planned) |
+|---|---|---|
+| App and its database | uvicorn from `analytics/backend` by hand, no Docker; app database `ellementry_analytics` in the host PostgreSQL 18 | Docker Compose project `ellementry` (step 6); app on 127.0.0.1:8000 behind Caddy HTTPS (step 7); app database in the `db` container |
+| Sign-in | `AUTH_MODE=dev` (localhost only) | `AUTH_MODE=google` (step 8) |
+| Warehouse | PostgreSQL 18 on the laptop | PostgreSQL 18 on the server, localhost only; restored from a `dw.py backup` dump, then `sql/995_roles.sql` (step 2) |
+| Secrets | `.env` files and DPAPI `.xml` stores (`%LOCALAPPDATA%\expand-sync\`) | Vault (step 5). Vault Agent writes `/run/ellementry/sync.env` and `/run/ellementry/app.env`. **Vault is sealed after every reboot: the owner unseals it with 3 of 5 key shares** |
+| Daily job | Task Scheduler "Expand daily export", `local\run_daily.ps1` | systemd `ellementry-daily.timer` at 07:07, `python -m sync.daily`, as user `ellementry-sync` (step 9) |
+| Downloads | `exports/` keeps every file; copies in `%USERPROFILE%\ellementry_archive` | the server keeps 90 days; the laptop pulls every file into its archive with `deploy/windows/pull_exports.ps1` and confirms it; only confirmed files are removed (steps 4, 10.5) |
+| Reconcile | `reconcile.py ../exports`, the whole period | `reconcile.py --files-window`: only the dates the server's files cover |
+| Backups | `python dw.py backup` by hand; `ellementry_dw_auto_*` by the daily job | also nightly at 01:30 (`deploy/linux/ellementry-backup`): warehouse and app dumps, age-encrypted into `/srv/outbox/backups`; the laptop pulls them with `deploy/windows/pull_backups.ps1` (step 10) |
+| Alerts | no problems log; `expand-data-sync\logs\last_run.txt` says how the last run went | `/srv/ellementry/logs/problems.log` and syslog (backup, disk over 80%, Vault sealed); mail only once `ALERT_EMAIL` and a mail relay are set up (owner decision) |
+| Portal sign-in | automatic with the emailed code; the owner signs in by hand on the laptop's screen when that fails | the same code sign-in; when it fails, the server has no screen: a virtual screen over an SSH tunnel (step 9, TO TEST). Who does it is an open owner decision (checklist, decision 5) |
+
+At the switch (step 11.2) the laptop's task is disabled, so only one daily job runs. This file is to be updated again then.
+
+## Docker (the server's way; not used on the laptop since 17 Nov 2026)
+Since the move to the new laptop the app runs without Docker (09 'NEW LAPTOP'; checklist Phase 5: Docker does not work on the laptop). The notes below describe the compose setup the server uses (`deploy/SERVER_SETUP.md` step 6).
 - The compose project is named **`ellementry`**, with containers `ellementry-db-1` (postgres:18-alpine since 3 Dec 2026: the app database dumps are made by PostgreSQL 18; volume mounted at `/var/lib/postgresql`) and `ellementry-app-1` (image `ellementry-analytics:latest`).
 - App: http://localhost:8000. Database: `127.0.0.1:5433` (user `ellementry`, database `ellementry_analytics`).
 - Volumes: `ellementry_pgdata` and `ellementry_uploads`. **`docker compose down -v` deletes all data**, so don't run it without asking.
@@ -18,9 +40,10 @@ docker compose up -d --force-recreate app    # REQUIRED after editing .env — p
 docker compose logs -f app
 docker compose ps
 ```
-- From inside the container, the host's PostgreSQL 18 is reached at `host.docker.internal:5432`.
+- From inside the container, the host's PostgreSQL 18 is reached at `host.docker.internal:5432`. On the server the plan is the host's socket mounted into the container instead (`/run/postgresql`, option A in SERVER_SETUP 6.1); connector 1's host changes either way (6.3).
 
-## Local (without Docker)
+## Local (without Docker): how the laptop runs since 17 Nov 2026
+- Start: `analytics/backend/.venv/Scripts/python -m uvicorn app.main:app --port 8000` from `analytics/backend` (migrations run on start; the built UI in `frontend/dist` is served), or `analytics\start.bat` (09 'NEW LAPTOP'). It is started by hand, so it stops when the PC restarts.
 - `scripts\setup.ps1 -DbUser postgres` creates the databases and a venv, installs dependencies, migrates and builds the UI. It was used only for the first setup.
 - `start.bat` or `scripts\start.ps1` serves the built UI and API on :8000. `scripts\start.ps1 -Dev` runs Vite on :5173 and uvicorn with `--reload` on :8000.
 - `backend/.env` sets `DATABASE_URL=postgresql+psycopg://dw_owner@localhost:5432/ellementry_analytics` (host PostgreSQL 18), with the password in the file. It also has an empty `ANTHROPIC_API_KEY`, so local runs fall back to the offline engine unless the user fills it in.
@@ -80,7 +103,7 @@ docker compose ps
 The code is in place (Phase 3); the live app stays in `AUTH_MODE=dev` until these steps are done. Only the owner does steps 1-4 (they need the company Google admin account and produce a secret).
 1. In the Google Cloud console (console.cloud.google.com), signed in with the company Google Workspace account, create a project (e.g. "Ellementry Analytics").
 2. APIs & Services -> OAuth consent screen: user type **Internal** (only company accounts can ever sign in), app name "Ellementry Analytics", support email; scopes `openid`, `email`, `profile`.
-3. APIs & Services -> Credentials -> Create credentials -> OAuth client ID -> **Web application**. Authorised redirect URI: `http://localhost:8000/api/auth/callback` (add the production `https://.../api/auth/callback` when hosting exists). Copy the client ID and client secret.
+3. APIs & Services -> Credentials -> Create credentials -> OAuth client ID -> **Web application**. Authorised redirect URI: `http://localhost:8000/api/auth/callback` (add the production `https://.../api/auth/callback` when hosting exists; for the server see `deploy/SERVER_SETUP.md` step 8). Copy the client ID and client secret.
 4. In `analytics/.env` (never in chat or git) add: `AUTH_MODE=google`, `GOOGLE_CLIENT_ID=...`, `GOOGLE_CLIENT_SECRET=...`, `GOOGLE_ALLOWED_DOMAIN=<company domain>`, `BOOTSTRAP_ADMINS=<owner's email>`, `PUBLIC_BASE_URL=http://localhost:8000`.
 5. `docker compose up -d --force-recreate app`, open http://localhost:8000 and sign in. The owner becomes platform admin and admin of every workspace.
 6. Administration -> API tokens: create one for scripts and put it in `ELLEMENTRY_API_TOKEN` where scripts run (dashboard builds, `configure_warehouse_workspace.py`, evals). Without it they get 401.
@@ -93,7 +116,7 @@ To go back: remove `AUTH_MODE=google` (or set `dev`) and recreate the app.
 ```powershell
 $env:TODAY_OVERRIDE="2026-10-17"; python -m pytest -q
 ```
-- Current result: **635 passed, 1 skipped** (2026-11-11; the skipped one needs a login that may create roles and runs in CI), in about 4 minutes. About 80 s of that is building the demo workspace once.
+- Current result: **867 passed, 1 skipped** (full run after the 3 Dec 2026 review fixes; `docs/PRE_CLOUD_CHECKLIST.md` Phase 3; the skipped one needs a login that may create roles and runs in CI). On 2026-11-11 it was 635 passed in about 4 minutes, about 80 s of that building the demo workspace once.
 - Test files:
   - `test_ingest`, `test_query_engine`, `test_datasets_api`, `test_dashboards`
   - `test_assistant` (NL plus a mocked OpenAI-compatible LLM)
@@ -121,19 +144,24 @@ $env:TODAY_OVERRIDE="2026-10-17"; python -m pytest -q
 ## Warehouse (ellementry_dw)
 Run these from `warehouse/` (details in its README and in 08):
 ```bash
-python dw.py backup                       # before any load or migration
+python dw.py backup                       # before any load or migration; writes <file>.partial, renamed only after pg_restore --list passes
 python dw.py psql --single-transaction -f sql/<NNN>_<name>.sql   # a new migration; first with DW_DATABASE=ellementry_dw_trial
 python load_manifest.py ../exports        # load new exports listed in ../exports/MANIFEST.tsv
 python dw.py transform run                # rebuild; ERROR checks roll everything back
-python reconcile.py ../exports            # files vs warehouse, must say 28 of 28 agree
+python reconcile.py ../exports            # files vs warehouse, must say 31 of 31 agree (3 Dec 2026)
 DW_DATABASE=dw_test_po python dw.py pytest -q   # warehouse tests, never on ellementry_dw
 ```
-- **Agent runner (Phase 7, schema 2.16):** `python dw.py agents run all` after every successful `transform run` (then the app's hourly sync picks the alerts up). Exit 3 = not run (latest build failed, ERROR check, missing setting); 4 = a run failed and wrote nothing. Thresholds are rows of `meta.pipeline_setting` (`stock.low_cover_days`, `ops.po_overdue_critical_days`; switches `agent.stock.enabled`, `agent.operations.enabled`); a rule is switched off with `UPDATE insight.alert_rule SET is_active = false` (its open alerts are resolved on the next run). Change them only through `dw.py psql` after `dw.py backup`.
+- **Agent runner (Phase 7, schema 2.16):** `python dw.py agents run all` after every successful `transform run` (then the app's hourly sync picks the alerts up). Since 2 Dec 2026 the daily job runs it after each good rebuild ("refresh the alerts" in `run_daily.ps1` and `sync.daily`); run it by hand only after a rebuild outside the daily job. Exit 3 = not run (latest build failed, ERROR check, missing setting); 4 = a run failed and wrote nothing. Thresholds are rows of `meta.pipeline_setting` (`stock.low_cover_days`, `ops.po_overdue_critical_days`; switches `agent.stock.enabled`, `agent.operations.enabled`); a rule is switched off with `UPDATE insight.alert_rule SET is_active = false` (its open alerts are resolved on the next run). Change them only through `dw.py psql` after `dw.py backup`.
 - Agent tests: `DW_DATABASE=dw_agents_test python dw.py pytest -q tests/test_agents.py` (14 passed in 32 s). `dw_agents_test` is a restore of a warehouse backup with migration 240 (any loaded, built copy works); rebuild it with `pg_restore` from the latest `backups/ellementry_dw_*.dump` into a fresh database.
 - Warehouse suite (2026-11-03, schema 2.15): **85 passed, 7 skipped** in about 77 minutes; each transform test module rebuilds the test database (~9 minutes).
 - **Test database `dw_test_po`:** a disposable, seeded copy with the sample files loaded (the transform tests need data). Apply every new migration to it as well (`DW_DATABASE=dw_test_po python dw.py psql --single-transaction -f sql/<file>`, then `python dw.py seeds dw_test_po`). Otherwise the transform tests fail at setup with "relation/column does not exist". The full suite takes about 77 minutes; run it in the background, or one module with `-k`.
 
-Backups of the app's own database (Docker), into the project's `backups/` folder:
+Backups of the app's own database, into the project's `backups/` folder.
+On the laptop (since 17 Nov 2026 the app database is in the host PostgreSQL 18; `deploy/SERVER_SETUP.md` step 6.3), with the app stopped:
+```powershell
+& "C:\Program Files\PostgreSQL\18\bin\pg_dump.exe" -h localhost -U dw_owner -Fc -f "backups\ellementry_analytics_<date>.dump" ellementry_analytics
+```
+Where the app runs in Docker (the server; there the nightly `deploy/linux/ellementry-backup` does it at 01:30):
 ```bash
 docker exec ellementry-db-1 sh -c 'pg_dump -U "$POSTGRES_USER" -Fc -f /tmp/app.dump ellementry_analytics'
 docker cp ellementry-db-1:/tmp/app.dump backups/ellementry_analytics_<date>.dump
@@ -152,8 +180,21 @@ Each dataset also has a Sync button (`POST /api/workspaces/34/datasets/{id}/sync
 ## ERP downloads (Expand smERP, in the built-in browser)
 The user signs in themselves; the agent only downloads reports. Report centre: `Report/ReportLinkCentre.aspx?ReportModuleIndex=N` (3 Sales, 4 Purchase, 7 Inventory). The flat sales, returns, PO and master files come from **Reports > Dynamic Reports**, not from this centre (see `docs/ERP_REPORT_CATALOG.md`); in Dynamic Reports set the interval box to **Any** first or the dates are ignored. Report Centre steps: pick **Custom date** in the box in front of the dates → choose From / To → **Set Date** → tick **Consolidated** → choose **Excel** → click the arrow in front of the report. Files land in `C:\Users\Dileep\Downloads`; copy them to `exports/_originals/erp_<date>/`. Widen the browser to 1400×900 first (the narrow layout hides the controls). Known ERP failures: Document Wise Stock Movement *Details* ("Divide by zero"; Summary works), Purchase Register ("Employee is not associated with any Department"), Customer Information Sheet (needs a contact).
 
-## Daily ERP export (expand-data-sync, 2026-11-19)
-A Windows scheduled task ("Expand daily export", 07:07) on the warehouse PC signs in to Expand with Playwright and the installed Chrome, then runs the 12 reports the owner approved on 19 Nov 2026 with plain web requests from inside the signed-in page (no screen selectors). Most come from **Reports > Dynamic Reports** (`Report/ReportPreview.aspx?pop=1&ReportID=...`: interval Any, dates, Consolidated, all channels, Go, Excel); the stock-by-channel file comes from the classic Report Centre. The full study, and which report makes which loaded file: `analytics/docs/ERP_REPORT_CATALOG.md`. `warehouse/loader/inbox_sync.py` checks each file's sha256 against its `.meta.json` sidecar; loadable reports (inventory snapshot, retail/domestic sales and returns) get a `MANIFEST.tsv` line, the others are only collected under `exports/_collected/<source>/` until their contracts exist. When something loadable arrived the job runs `dw.py backup`, `load_manifest.py`, `dw.py transform run` and `reconcile.py`. Code and setup: `expand-data-sync/README.md` (its own git repo, ignored by this one). Status: report requests verified in the signed-in browser on 19 Nov 2026; the Python job itself has not run yet (needs the owner's sign-in via `setup_local.ps1`). Why it runs on this PC and not on GitHub or a cloud server: Expand shows foreign data-centre addresses a different sign-in page; see 09 'Expand daily export'. Credentials are stored only in `%LOCALAPPDATA%\expand-sync\creds.xml`, encrypted for the Windows user. Sales and returns are exported year-to-date every day: overlapping files are safe because staging keeps, per bill and financial year, the row of the newest file (`latest_batch` in `transform/sql/10_stg_sales_returns.sql`).
+## Daily ERP export (expand-data-sync, 2026-11-19; updated 3 Dec 2026)
+A Windows scheduled task ("Expand daily export", 07:07) on the laptop runs `expand-data-sync\local\run_daily.ps1`. Code and setup: `expand-data-sync/README.md` (its own git repo, ignored by this one). In order:
+1. It waits up to 45 minutes for the sites to answer (1 Dec 2026: the laptop is often asleep at 07:07).
+2. It starts the Blinkit / Instamart portal downloads (30 Nov 2026) and the Amazon Selling Partner API reports (1 Dec 2026) alongside.
+3. It signs in to Expand with Playwright and the installed Chrome and runs the 12 reports the owner approved on 19 Nov 2026 with plain web requests from inside the signed-in page (no screen selectors). Most come from **Reports > Dynamic Reports** (`Report/ReportPreview.aspx?pop=1&ReportID=...`: interval Any, dates, Consolidated, all channels, Go, Excel); the stock-by-channel file comes from the classic Report Centre. The full study: `analytics/docs/ERP_REPORT_CATALOG.md`. Then the franchise stores' own Expand (server10, 1 Dec 2026), with its own report list.
+4. `warehouse/loader/inbox_sync.py` checks each file's sha256 against its `.meta.json` sidecar and files it with a `MANIFEST.tsv` line. Since warehouse schema 2.20 every Expand report is loaded; reports marked "collected" (e.g. two franchise reports) are only kept under `exports/_collected/<source>/`. The portal and Amazon files are converted first.
+5. When something was filed: `dw.py backup` (`backups/ellementry_dw_auto_*`; old ones are removed only after a good backup, the newest 5 always stay, the others go after 14 days), `load_manifest.py`, `dw.py transform run`, `reconcile.py` and, since 2 Dec 2026, `dw.py agents run all`. The warehouse login is `postgres` with the password from pgpass (`run_daily.ps1`).
+6. Since 3 Dec 2026 (owner) it copies every download into the archive `%USERPROFILE%\ellementry_archive`, outside OneDrive, sorted by source, type and day (`deploy/export_archive.py`; `EXPORT_ARCHIVE_DIR` moves it).
+7. `logs\last_run.txt` lists every problem of the run in one line; `logs\run_<date>.log` has the detail.
+
+Status: it runs every day. The 3 Dec 2026 run started at 10:21 (the laptop was asleep at 07:07) and every download worked (`docs/PRE_CLOUD_CHECKLIST.md` Phase 0).
+Why it runs on this PC and not on GitHub or a foreign cloud server: Expand shows foreign data-centre addresses a different sign-in page; see 09 'Expand daily export'. The planned server is in India (owner, 3 Dec 2026).
+Sign-ins are stored only on this PC, encrypted for the Windows user (DPAPI), in `%LOCALAPPDATA%\expand-sync\`: `creds.xml` (Expand), `franchise.xml` (franchise Expand), `amazon.xml` (Amazon keys; the client secret expires every 180 days), `mailcode.xml` (the code mailbox).
+Blinkit and Instamart sign in by themselves with the code sent by email (2 Dec 2026; Gmail API, read-only). When that fails (captcha, "too many attempts"), `last_run.txt` says "a portal needs signing in again" and the owner signs in by hand with `.venv\Scripts\python -m sync.portals login blinkit` (or `instamart`) from `expand-data-sync\`; `python -m sync.portals check` says whether each is still signed in.
+Sales and returns are exported year-to-date every day: overlapping files are safe because staging keeps, per bill and financial year, the row of the newest file (`latest_batch` in `transform/sql/10_stg_sales_returns.sql`).
 
 ## Single-SKU availability dashboard (2026-11-27)
 `/w/<ws>/reorder/sku/<code>`: one SKU's reorder decision with every rule setting on sliders, a 6-36 month day-by-day stock projection, the sales/forecast chart, the Reorder Calc steps (columns C-AN) and the survival verdict. Server side: `services/reorder_engine.py` (maths) and `services/reorder_sku.py`; routes `POST /api/workspaces/{ws}/reorder/sku-index` and `POST .../reorder/sku-view/{sku}` with `{"settings": {...}, "overrides": {grade, moq, mlt, stock, po}}` (viewer access, nothing saved; the response carries the default result too when anything differs). It reads the same datasets as the Stock availability page (`reorder_inputs`, `reorder_sales_monthly`), cached 60 s per process. The app on this laptop runs without `--reload`: after backend changes stop the `uvicorn` python processes and start it again from `backend/` (`.venv/Scripts/python -m uvicorn app.main:app --port 8000`); after frontend changes `npm run build` is enough.

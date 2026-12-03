@@ -441,9 +441,23 @@ def inherit_filters(spec: QuerySpec, screen: Screen) -> tuple[QuerySpec, list[st
     own_fields = {f.field for f in spec.filters}
     for f in screen.filters:
         v = f.get("value")
+        label = f.get("label") or f["id"]
+        if f["type"] == "as_of":
+            # 3 Dec 2026 review: the stock day on screen applies to the question too (unset = each source's newest day),
+            # unless the question picks its own day or is a trend. Without it a per-day stock metric would add up every
+            # recorded day. "in" so drop_inherited can remove it when the question's data has no such field.
+            latest = f["field"].rsplit(".", 1)[0] + ".is_latest"
+            trend = spec.time_range is not None or any(d.field == "@time" or d.grain for d in spec.dimensions)
+            if trend or own_fields & {f["field"], latest}:
+                continue
+            day = v if filter_is_set(v) and valid_day(v) else None
+            field, vals = (f["field"], [day]) if day else (latest, [True])
+            spec.filters = spec.filters + [Filter(field=field, op="in", value=vals)]
+            added.append(field)
+            notes.append(f"Used the dashboard's {label} ({field}): {day or 'the newest stock day of each source'}.")
+            continue
         if not filter_is_set(v):
             continue
-        label = f.get("label") or f["id"]
         if f["type"] == "date_range":
             if spec.time_range is None:
                 spec.time_range = v

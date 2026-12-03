@@ -526,9 +526,10 @@ snap AS (
     JOIN core.dim_product p ON p.product_key = s.product_key
     JOIN latest lt ON lt.source_name = s.source_name
     WHERE NOT l.is_unknown_member AND l.location_type <> 'SUB_BRAND'
-      AND ((s.source_name = 'ERP_INVENTORY_SNAPSHOT' AND l.inventory_system_of_record = 'ERP'
+      -- is_stock_holding (review, 3 Dec 2026): as in v_stock_position_latest, so a past day and the newest day agree
+      AND ((s.source_name = 'ERP_INVENTORY_SNAPSHOT' AND l.inventory_system_of_record = 'ERP' AND l.is_stock_holding
             AND l.location_type NOT IN ('QC_FEEDER_WAREHOUSE', 'QC_PLATFORM_FACILITY'))
-        OR (s.source_name = 'FRANCHISE_INVENTORY_SNAPSHOT' AND l.inventory_system_of_record = 'FRANCHISE_ERP')
+        OR (s.source_name = 'FRANCHISE_INVENTORY_SNAPSHOT' AND l.inventory_system_of_record = 'FRANCHISE_ERP' AND l.is_stock_holding)
         OR s.source_name IN ('BLINKIT_INVENTORY', 'INSTAMART_INVENTORY'))
     GROUP BY s.snapshot_date_key, s.location_key, s.product_key, s.source_name, 5, lt.snapshot_date_key),
 ledger AS (

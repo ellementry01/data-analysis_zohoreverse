@@ -125,7 +125,7 @@ function SkuPicker({ all, list, listLabel, current, onPick }:
   const onKey = (e: React.KeyboardEvent) => {
     if (e.key === "ArrowDown") { e.preventDefault(); setOpen(true); setHi((h) => Math.min(h + 1, shown.length - 1)); }
     else if (e.key === "ArrowUp") { e.preventDefault(); setHi((h) => Math.max(h - 1, 0)); }
-    else if (e.key === "Enter") { e.preventDefault(); choose(shown[hi]); }
+    else if (e.key === "Enter") { e.preventDefault(); if (open && shown.length) choose(shown[hi]); else setOpen(true); }
     else if (e.key === "Escape") { setOpen(false); setQ(""); }
   };
   useEffect(() => { document.getElementById(`sku-opt-${hi}`)?.scrollIntoView({ block: "nearest" }); }, [hi]);

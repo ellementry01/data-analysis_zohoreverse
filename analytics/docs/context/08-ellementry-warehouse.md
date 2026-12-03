@@ -1,5 +1,7 @@
 # 08 — Ellementry warehouse and its connection (workspace 34)
 
+*Updated 3 Dec 2026 to schema 2.32: version table 2.21-2.32; new section "Stock views (2.24-2.32)"; stock rules (warehouse-only stock value, platform and DFAL stock kept apart, franchise stock from the franchise ERP); roles and `dw_owner` (2.31); `v_stock_by_date` and the Stock dashboard's stock-date and stock-group filters (2.32); daily stock snapshots since 25 Nov 2026; D-073 and D-080 answered. Sections not named here are as of 12 Nov 2026.*
+
 *Updated 2026-11-12: schema 2.17 (warehouse review), ten dashboards (Stock and Fulfilment COO-ready), backups in the project's `backups/` folder.*
 
 ## Where things are
@@ -11,19 +13,20 @@
   - Normalised files (Blinkit/Instamart sell-out, GRN register) have a `NORMALISE_LOG.tsv` next to them.
 - **Working reports:** `reports/` (not in git): `S2_mrp_differences_by_location.csv`, `bagru_unexplained_stock.csv`, `bagru_unexplained_stock_explained.csv`.
 - **Database:**
-  - PostgreSQL 18 on the host (`postgresql-x64-18`, port 5432), database **`ellementry_dw`**, **schema 2.17**.
+  - PostgreSQL 18 on the host (`postgresql-x64-18`, port 5432), database **`ellementry_dw`**, **schema 2.32** (3 Dec 2026; `meta.schema_version`).
   - Admin login: `warehouse/.env` → `ADMIN_DATABASE_URL`, read by `dw.py`. Never print it; never ask the user for it.
 - **Other databases on the server:**
   - `ellementry_dw_trial`: a full copy; every migration and load is tried here first.
   - `dw_test_po`: the disposable, loaded test database (see 07).
-- **Backups:** `backups/ellementry_dw_<date>_<time>.dump` in the project folder, taken by `python dw.py backup` before every change (latest 4 Nov 2026, schema 2.15). The app's own database is dumped there too (`ellementry_analytics_<date>.dump`, see 07).
+- **Backups:** `backups/ellementry_dw_<date>_<time>.dump` in the project folder, taken by `python dw.py backup` before every change (latest 3 Dec 2026, schema 2.32). The app's own database is dumped there too (`ellementry_analytics_<date>.dump`, see 07).
 
 ## Layers (one-way flow)
 `exports → raw (exact text, contract-checked) → stg (typed) → core (dims, facts, stock ledger) → quality gate → coverage → mart`
 
 - The `mart` views carry the business definitions.
-- Ellementry Analytics reads **only `mart`**, through the read-only role `ellementry_metrics`. Its password is in `analytics/.env` as `ELLEMENTRY_CONN_ELLEMENTRY_PASSWORD`.
-- New mart views get SELECT for that role through default privileges.
+- Ellementry Analytics reads **only `mart`**, through the read-only role `ellementry_metrics`. Its password is `ELLEMENTRY_CONN_ELLEMENTRY_PASSWORD` in `analytics/backend/.env` on this laptop (since 18 Nov 2026, see 09 'NEW LAPTOP'); on the server it comes from Vault `ellementry/app` (SERVER_SETUP 5.6).
+- New mart views get SELECT for that role through `dw_owner`'s default privileges.
+- **Roles in code (2.31, `warehouse/sql/995_roles.sql`, security review S7):** `ellementry_metrics` may connect and read `mart` only; `ellementry_app` keeps the `app` schema; PUBLIC loses CONNECT and the warehouse schemas. Every warehouse object is owned by `dw_owner`; the transform runs `SET ROLE dw_owner` when that is safe. Run 995 again (as a superuser) after any migration applied as `postgres`.
 - Contracts are in `loader/contracts/*.json`, with layouts TABLE or STOCK_PIVOT. Loads go through `load_manifest.py`. Platform workbooks are normalised first: `loader/normalise_platform_sales.py` (Blinkit/Instamart) and `loader/normalise_grn_register.py` (ERP MRN Register).
 - Settings that change behaviour are in `meta.pipeline_setting`: the period, `po_document_remark_confirmed=true` (BR-031), `goods_receipt_location=BAGRU_WH` (BR-032), and `partner_list_complete=false`.
 
@@ -75,6 +78,25 @@
 | 2.18 | 260 | Stock availability (60-day rule), superseded by 2.19; reorder planning sheet loader and `core.dim_product_planning` kept |
 | 2.19 | 270 | Reorder check: `mart.v_reorder_sales_monthly`, `v_reorder_inputs`, `v_reorder_data_quality` (Bagru only; page `/w/34/reorder`) |
 | 2.20 | 280 | Daily Expand export sources: Stock Listing (`core.fact_stock_status`, `mart.v_stock_status_latest`; reorder blocked qty = unusable + allocated, company-wide), Goods InTransit (`core.fact_goods_in_transit`, `mart.v_goods_in_transit`, shown only), Pending PO in Expand's layout (`ERP_PENDING_PO`, feeds open POs); Purchase GRN, Issue to / Receipt from Channel and Product Master List loaded raw only. Period end = `yesterday` (snapshots of the next morning kept) |
+| 2.21 | 290 | Kiranakart = Zepto (channel ZEPTO, CONSIGN_ZEPTO, inactive); Blink Commerce = Blinkit (sale-or-return, CONSIGN_BLINKIT); ZEPTO added to `reorder.excluded_channels` (reorder scope unchanged) |
+| 2.22 | 300 | Blinkit counts in the reorder sales like Instamart (owner, 27 Nov 2026); Zepto stays out |
+| 2.23 | 310 | Sales promotion lines (billed at Rs 0-3: stock out, not sold; `is_promotion`, `promotion_units`); 184 B2B party master customers; 22 gift boxes = PACKAGING |
+| 2.24 | 320 | Blinkit / Instamart portal downloads, converted to the existing sell-out and inventory layouts; 14 Blinkit feeders, 3 Instamart facilities, Punjab; platform stock kept out of our stock, in `mart.v_platform_stock_latest` |
+| 2.25 | 330 | Owner's product range master (`PRODUCT_RANGE`): Keep = CONTINUED, Remove or not listed = DISCONTINUED |
+| 2.26 | 340 | Amazon Selling Partner API: `AMAZON_FBA_INVENTORY`, `AMAZON_FBA_LEDGER`; API returns into the existing returns sources; Amazon's FBA count shown beside the ERP's (`v_amazon_fba_inventory_latest`, `v_amazon_fba_stock_check`), never added |
+| 2.27 | 350 | Location type SUB_BRAND (DFAL, D-073): sellable, kept out of Ellementry stock, own view `mart.v_sub_brand_stock_latest` |
+| 2.28 | 360 | Every GRN is a goods receipt (owner, D-089; 86 GRNs, 6,041 units were RETURN_INWARD); B2B client sheet categories as `partner_group` |
+| 2.29 | 370 | Franchise stores' own Expand (server10): `FRANCHISE_RETAIL_SALES` (sell-out), `FRANCHISE_RETAIL_RETURN`, `FRANCHISE_INVENTORY_SNAPSHOT`; `mart.v_franchise_stock_check` |
+| 2.30 | 380 | Franchise stock = the stores' own count in the franchise ERP (owner, D-080; system of record FRANCHISE_ERP on `CONSIGN_FR_*`); FR006 SCW and FR011 RK Puram closed RLS stores; `stock_category` on the stock views |
+| 2.31 | 995 | Roles, grants and REVOKEs from PUBLIC in code; every warehouse object owned by `dw_owner` (S7; live 3 Dec 2026 00:03) |
+| 2.32 | 390 | `mart.v_stock_by_date`: stock on every recorded stock day by stock group (owner, 3 Dec 2026); the Stock dashboard's stock-date and stock-group filters |
+
+## Stock views (2.24-2.32)
+- **Stock value = the warehouse only** (owner, 2 Dec 2026). Other stock is shown under its own stock group (`mart.stock_category`: Warehouse, Own stores, Amazon FBA, Quick commerce, Franchise stores, Shoppers Stop (shop-in-shop), Other).
+- **Kept out of our own stock:** platform stock at Blinkit / Instamart facilities (2.24, `mart.v_platform_stock_latest`), sub-brand DFAL stock (2.27, `mart.v_sub_brand_stock_latest`) and Amazon's own FBA count (2.26, shown beside the ERP's).
+- **Franchise stock** comes from the franchise stores' own ERP (2.29, 2.30): `v_stock_position_latest` takes `CONSIGN_FR_*` from the newest franchise snapshot; `v_stock_position_daily` leaves them out; `v_franchise_stock_check` shows the rebuilt ledger balance beside the stores' count.
+- **`mart.v_stock_by_date` (2.32)**: every recorded stock day (month-ends since 31 Mar 2025, daily snapshots since 25 Nov 2026), with `stock_group`, `basis` and `is_latest` (each source's newest day). Blinkit and Instamart come from the platforms' own reports as their own groups, never in our stock value; Shoppers Stop is our movements with no opening balance. The view is in `warehouse/transform/sql/70_marts.sql`; `sql/390_stock_by_date.sql` only records the version.
+- **Stock dashboard (2.32):** `analytics/scripts/stock_by_date.py` imports the view as dataset `stock_by_date` and edits the Stock dashboard in place: filters Stock date, Stock group and Category; tiles show each source's newest day until a stock date is picked, and the Warehouse group until a stock group is picked.
 
 ## Daily Expand export (schema 2.20, 25-26 Nov 2026)
 The Windows task "Expand daily export" (07:07, `expand-data-sync/local/run_daily.ps1`) downloads 11 reports a day (12 on Mondays), files
@@ -104,13 +126,14 @@ to the day before the build; stock snapshots dated the morning after are kept (t
 - **Instamart (BR-034):** Cloudstore Retail, Cloudkart Ventures, Jupiter Kart (Kerala and Tamil Nadu), PJTJ Technologies and Moksh Enterprises are QUICK_COMMERCE_PARTNER accounts. Their stock is pooled at `CONSIGN_INSTAMART`.
 - **Franchise and SIS (BR-035):** from the business's store status sheet (`exports/_originals/business_2026-11-02/`). 12 franchise accounts (RLS Enterprise ×5, Design Estate, Home Secrets, Shree Nirmal, Adya, Morghade, B Earth, Glimpsess; 6 running) each have a stock location `CONSIGN_FR_*`; Shoppers Stop Limited bills its 14 counters (8 running) on one account, pooled at `CONSIGN_SIS_SHOPPERS_STOP`. Own stores (COCO): C-Scheme, HYD Banjara Hills and Mansarovar (new, first bill 11 Oct 2026) running; Jaipur Meeraki (= "Jaipur Store") and CG Road closed.
 - **Ellementry International = B2C export;** B2B export goes through Dileep.
-- **Partner/employee stock is ledger-based, with no opening balance** (G-028), so it stays off the stock tiles.
+- **Partner/employee stock is ledger-based, with no opening balance** (G-028), so it stays off the stock tiles. Exception since 2.30: franchise stock is the stores' own count in the franchise ERP (D-080).
+- **Stock value = the warehouse only** (owner, 2 Dec 2026); other stock is shown under its own stock group. Platform stock (Blinkit / Instamart, 2.24) and sub-brand DFAL stock (2.27) are never in our stock value.
 - **Gaps are shown as "no data", never 0.** Products with no MRP or cost are counted on their own tiles, never valued at 0.
 - **Hand-made COO reports used `PRODASSESSABLEVALUE`, which includes GST,** so dashboard sales will be lower than those decks. Explain this once to management.
 
 ## Workspace 34 "Ellementry (live warehouse)" in the app
 
-**Connector.** id 1 "ellementry_dw (mart, read-only)". Host `host.docker.internal:5432`, user `ellementry_metrics`, schema `mart`. Every dataset is synced hourly. Physical schema `ws_8304153982f4` in the Docker database `ellementry_analytics`.
+**Connector.** id 1 "ellementry_dw (mart, read-only)". Host `localhost:5432` (on the old laptop with Docker: `host.docker.internal`), user `ellementry_metrics`, schema `mart`. Every dataset is synced hourly. Physical schema `ws_8304153982f4` in the app database `ellementry_analytics` (local PostgreSQL 18 on this laptop, since 18 Nov 2026).
 
 **Datasets (32):**
 | id | dataset | mart view | rows | date column |
@@ -157,7 +180,7 @@ Current ids are 192–201 (Stock 195, Fulfilment 196); they change on every rebu
 | Executive overview | net_sales_daily, sales_orders_daily, stock_position_latest, fulfilment | FY 26-27 to 15 Sep vs the same period last year; stock at cost |
 | Sales & channels | net_sales_daily, sales_orders_daily | |
 | Returns | returns_daily, returns_to_sale, return_reasons | Amazon FBA reasons and "not delivered" |
-| Stock | stock_position_latest, stock_position_daily, stock_movement_check | Snapshot 15 Sep 2026 at cost, month-end history, unexplained-stock check |
+| Stock | stock_position_latest, stock_position_daily, stock_movement_check; since 2.32 (3 Dec 2026) the stock widgets read stock_by_date | Snapshot 15 Sep 2026 at cost, month-end history, unexplained-stock check. Since 2.32: filters Stock date, Stock group, Category (`scripts/stock_by_date.py`) |
 | Fulfilment | fulfilment | RTO and delivery time on tracked channels only |
 | Purchasing & transfers | open_purchase_orders, purchase_order_lines, supplier_lead_time, transfer_in_transit | Unreceived transfers to own locations vs to FBA |
 | Discontinued & slow stock | slow_stock | Days since the SKU last sold anywhere |
@@ -167,7 +190,7 @@ Current ids are 192–201 (Stock 195, Fulfilment 196); they change on every rebu
 
 Choices that keep tiles honest:
 - Periods are explicit dates, because the data ends on 15 Sep 2026.
-- Stock tiles exclude partner ledger balances (no opening balance). The former "Blinkit" consignment balance (−5,749 units) was Zepto's (Kiranakart) returns of older supplies; since 2.21 it sits on CONSIGN_ZEPTO (inactive) and CONSIGN_BLINKIT holds Blink Commerce's stock.
+- Stock tiles exclude partner ledger balances (no opening balance). The former "Blinkit" consignment balance (−5,749 units) was Zepto's (Kiranakart) returns of older supplies; since 2.21 it sits on CONSIGN_ZEPTO (inactive) and CONSIGN_BLINKIT holds Blink Commerce's stock. Since 2.32 the Stock dashboard reads `stock_by_date` and its tiles follow the Stock group filter (Warehouse by default); see "Stock views (2.24-2.32)".
 - "In transit" counts transfers sent in the last 60 days; older unreceived transfers are a separate exception tile.
 
 ### COO readiness review (2026-11-03, live data, schema 2.15)
@@ -202,9 +225,9 @@ The user chose **not to fix yet** ("Not now"); the fixes below are the next job 
 ## Still open (full list in `warehouse/docs/ISSUE_LOG.md`: 92 solved, 35 unsolved; review in `docs/WAREHOUSE_REVIEW_2026-11-12.md`)
 - **Stock (15 open):**
   - Rest of the Bagru gap (D-124): scrap, stock adjustments, inventory transfers and subcontractor movements are not loaded by date and location. The ERP's detailed movement report fails ("Divide by zero"); the Summary could be run month by month. The Purchase Register needs the ERP login linked to a department.
-  - Partner opening stock (D-080, G-028); Instamart opening stock and daily inventory (D-125, the business is on it).
+  - Partner opening stock (D-080, G-028); Instamart opening stock and daily inventory (D-125, the business is on it). *3 Dec 2026: D-080 solved for franchise stores (their own ERP count, 2.30); Blinkit / Instamart stock comes from the portal downloads since 2.24.*
   - Transfer locations only in the document prefix (D-038); daily stock saving from now on (D-004).
-  - Decisions: negative ERP stock (D-118, the business is on it), Amazon FBA inventory report (D-052), what DFAL is (D-073).
+  - Decisions: negative ERP stock (D-118, the business is on it), Amazon FBA inventory report (D-052), what DFAL is (D-073). *3 Dec 2026: D-073 answered (DFAL = sub-brand, kept apart, 2.27); Amazon's FBA inventory comes through the API since 2.26.*
   - Confirmations of evidence-based location mappings: D-071 (partly answered by the store sheet), D-072, D-075 (Lucknow only), D-127; as-of dates D-103, D-106.
 - **Partner list (D-019):** franchise, SIS and Instamart accounts are classified, and since 12 Nov 2026 Titan, Culver Max, Expo Digital and Natures Basket are B2B customers (owner). ₹2.17 Cr (3,381 lines) is still unclassified, top names Blink Commerce (Blinkit, parked), Sundry Customer, The Home Story, Madhur Mangal. About 210 names have one to three bills and no returns (₹0.88 Cr). Needed: the owner's yes to classify those as outright B2B, then switch on `partner_list_complete`. The factory list (G-005) is also still needed.
 - **Partner returns on two routes (D-089):** Shoppers Stop and closed franchises send goods back on credit notes (GIR) and on return POs (GRN). Both add stock at Bagru; only credit notes reduce the partner's stock. Partner balances (sent minus credit notes, no opening, no sell-out) are therefore not real stock and stay off the tiles.
@@ -213,7 +236,7 @@ The user chose **not to fix yet** ("Not now"); the fixes below are the next job 
 - **Mappings added from data evidence are `is_confirmed = false`**, with the evidence in the notes, until the business confirms them.
 
 ## Limits the owner has accepted (12 Nov 2026)
-- **Stock is month-end.** Daily stock uploads are not possible (G-001 closed, D-004 solved as an accepted limit). Stock dashboards and alerts read the latest month-end (or mid-month) report.
+- **Stock is month-end.** Daily stock uploads are not possible (G-001 closed, D-004 solved as an accepted limit). Stock dashboards and alerts read the latest month-end (or mid-month) report. *Superseded: the daily Expand export (2.20) saves a stock snapshot every day since 25 Nov 2026; `v_stock_by_date` (2.32) lists those days next to the month-ends.*
 - **Instamart's past inventory cannot be fetched.** The dashboard shows a floor (`closing_qty_at_least`); one portal download on any single day, with sales loaded to that day, would give the true figure.
 - **Blinkit** (Blink Commerce) is classified since 2.21 and counts in the reorder forecast like Instamart since 2.22 (owner, 27 Nov 2026); Zepto stays out.
 - **"Discontinued" means "do not reorder, sell what is left"**; some discontinued products are no longer sold at all. The owner will say later how to split the two; until then stock-out and low-cover alerts cover continued products only.

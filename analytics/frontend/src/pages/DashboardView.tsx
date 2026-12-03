@@ -63,25 +63,29 @@ function DashboardViewInner() {
     if (d) setFilterValues(Object.fromEntries(d.filters.map((f) => [f.id, f.value])));
   }, [d?.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const activeFilters = useMemo(() => (d?.filters || []).map((f) => ({ ...f, value: filterValues[f.id] ?? f.value })), [d?.filters, filterValues]);
+  const activeFilters = useMemo(() => (d?.filters || []).map((f) => ({ ...f, value: f.id in filterValues ? filterValues[f.id] : f.value })), [d?.filters, filterValues]);
   // 3 Dec 2026 (owner): one stock day, and which stock groups have no record on it ("no stock record", never zero)
   const asOf = activeFilters.find((f) => f.type === "as_of");
   const groupF = activeFilters.find((f) => f.type === "values" && f.missing_note);
   const valuesUrl = (field: string, extra = "") => `/workspaces/${ws.id}/dashboards/${d?.id}/values?field=${encodeURIComponent(field)}${extra}`;
   const onDay = (f: DashFilter) => `&as_of_field=${encodeURIComponent(f.field)}${f.value ? `&as_of=${f.value}` : ""}`;
   const present = useAsync(() => (d && asOf && groupF ? api.get<any[]>(valuesUrl(groupF.field, onDay(asOf))) : Promise.resolve(null)),
-    [d?.id, asOf?.field, asOf?.value, groupF?.field]);
-  const allGroups = useAsync(() => (d && asOf && groupF ? api.get<any[]>(valuesUrl(groupF.field)) : Promise.resolve(null)), [d?.id, groupF?.field]);
+    [d?.id, asOf?.field, asOf?.value, groupF?.field, tick]);
+  const allGroups = useAsync(() => (d && asOf && groupF ? api.get<any[]>(valuesUrl(groupF.field)) : Promise.resolve(null)), [d?.id, groupF?.field, tick]);
   const newestDays = useAsync(() => (d && asOf && !asOf.value ? api.get<any[]>(valuesUrl(asOf.field, onDay(asOf))) : Promise.resolve(null)),
-    [d?.id, asOf?.field, asOf?.value]);
+    [d?.id, asOf?.field, asOf?.value, tick]);
   const noRecord = (w: Widget) => {
-    if (!asOf || !groupF || !present.data) return false;
+    // While the answer for this day is loading or failed, hide nothing (review 3 Dec). Only tiles that show stock on
+    // one day can lack a record; a trend keeps its own dates (as in apply_dashboard_filters).
+    if (!asOf || !groupF || !present.data || present.loading || present.error) return false;
+    const latest = asOf.field.replace(/\.[^.]+$/, ".is_latest");
+    if (!(w.spec.filters || []).some((f) => f.field === latest || f.field === asOf.field)) return false;
     const groups = tileGroups(w, groupF);
     return !!groups && groups.length > 0 && !groups.some((g) => present.data!.includes(g));
   };
   const stockDay = asOf && d ? {
     day: (asOf.value as string | null) || null, newest: (newestDays.data || []).map((x) => String(x).slice(0, 10)).sort(),
-    missing: groupF && present.data && allGroups.data
+    missing: groupF && present.data && allGroups.data && !present.loading && !present.error
       ? (groupF.value?.length ? groupF.value : allGroups.data).filter((g: any) => !present.data!.includes(g)) : [],
   } : null;
 
@@ -263,7 +267,7 @@ function StockDayNote({ day, newest, missing }: { day: string | null; newest: st
 }
 
 function AsOfFilter({ wsId, dashId, filter, onChange }: { wsId: number; dashId: number; filter: DashFilter; onChange: (v: string | null) => void }) {
-  const days = useAsync(() => api.get<any[]>(`/workspaces/${wsId}/dashboards/${dashId}/values?field=${encodeURIComponent(filter.field)}`), [wsId, dashId, filter.field]);
+  const days = useAsync(() => api.get<any[]>(`/workspaces/${wsId}/dashboards/${dashId}/values?field=${encodeURIComponent(filter.field)}&newest_first=true`), [wsId, dashId, filter.field]);
   const list = Array.from(new Set((days.data || []).map((x) => String(x).slice(0, 10)))).sort().reverse();
   return (
     <select value={filter.value || ""} onChange={(e) => onChange(e.target.value || null)} className={cx(inputCls, "w-auto")}>
